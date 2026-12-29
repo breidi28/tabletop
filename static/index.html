@@ -6,107 +6,352 @@
 <link rel="icon" href="data:,">
 <title>Tabletop</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #14191d; color: #eee; font: 14px system-ui, sans-serif; }
-  header, #actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; }
-  #actions { min-height: 44px; background: #222b31; }
-  button, select, input { font: inherit; }
-  header button, #actions button, #actions select, header select { padding: 4px 10px; }
-  .player { background: #2b363e; border-radius: 6px; padding: 3px 8px; }
-  .player.off { opacity: .5; }
-  .player button { padding: 0 7px; }
-  main { flex: 1; min-height: 0; overflow: hidden; position: relative; }
-  #table { position: absolute; width: 1600px; height: 1000px; background: #1f5c46; transform-origin: 0 0; border-radius: 16px; }
-  .item, .pile { position: absolute; padding: 2px; border: 1px solid #0006; color: #111; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; overflow: hidden; line-height: 1.15; touch-action: none; user-select: none; cursor: grab; transition: left .15s, top .15s, transform .15s; }
-  .card { background: #fdfdf8; border: 5px solid var(--c); border-radius: 8px; color: var(--c); font-weight: 700; font-size: 15px; box-shadow: 0 2px 4px #0007; }
-  .card.long { font-size: 11px; color: #111; }
-  .card.down, .pile { background: var(--c); border: 4px solid #eee; border-radius: 8px; color: #fff; font-weight: 700; }
-  .pile { width: 70px; height: 100px; flex-direction: column; box-shadow: 3px 3px 0 #0008; cursor: pointer; }
-  .hex { background: var(--c); border: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); color: #fff; font-weight: 700; align-items: flex-start; padding-top: 28px; text-shadow: 0 1px 2px #000; cursor: default; touch-action: auto; }
-  .space { background: #eef3e6; border-top: 14px solid var(--c); font-size: 11px; cursor: default; touch-action: auto; }
-  .note { background: none; border: 0; color: #fff; font-size: 17px; cursor: default; touch-action: auto; }
-  .number, .piece { background: var(--c); border-radius: 50%; font-weight: 700; box-shadow: 0 2px 3px #0008; }
-  .number { font-size: 13px; }
-  .piece { font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; padding: 0; }
-  .road { background: var(--c); border-radius: 4px; padding: 0; }
-  .die { background: var(--c); border-radius: 10px; font-size: 30px; font-weight: 800; box-shadow: 0 3px 5px #0008; }
-  .selected { outline: 4px solid #5cf; outline-offset: 1px; }
+  :root {
+    /* 4px spacing grid */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+    --text-s: 14px; --text-m: 16px; --text-l: 20px;
+    --bg: #10141c; --panel: #1a2030; --raised: #252d40; --line: #38425a;
+    --ink: #f2f4f8; --muted: #aab4c8; --accent: #ffc857; --focus: #6fd3ff;
+    --control: 40px; --radius: 8px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { height: 100dvh; overflow: hidden; display: grid; grid-template: "top top" auto "stage side" minmax(0, 1fr) "dock side" auto / minmax(0, 1fr) 288px; background: var(--bg); color: var(--ink); font: var(--text-s)/1.5 system-ui, sans-serif; }
+
+  /* Controls */
+  button, select, input { font: inherit; color: inherit; }
+  .btn, select, input { min-height: var(--control); border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); padding: 0 var(--s3); }
+  .btn { cursor: pointer; font-weight: 600; }
+  .btn:hover, select:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #221a05; }
+  .btn.icon { min-width: var(--control); padding: 0; }
+  input[type=number] { width: 72px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  h2 { font-size: var(--text-s); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+
+  header { grid-area: top; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--s4); background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: var(--text-l); margin-right: auto; display: flex; align-items: center; gap: var(--s2); }
+  h1 svg { width: 24px; height: 24px; fill: var(--accent); }
+  .group { display: flex; gap: var(--s2); align-items: center; }
+
+  main { grid-area: stage; display: flex; overflow: auto; min-height: 0; background: radial-gradient(#202a3d, var(--bg)); }
+  #stage { margin: auto; flex: none; position: relative; }
+  #table { position: absolute; top: 0; left: 0; width: 1600px; height: 1000px; transform-origin: 0 0; border-radius: 24px; background: radial-gradient(ellipse at center, #2c7a5c, #1a4f3d 80%); box-shadow: 0 0 0 12px #6b4429, 0 0 0 16px #3d2616, 0 16px 48px 16px #0008; }
+
+  aside { grid-area: side; display: flex; flex-direction: column; gap: var(--s5); padding: var(--s4); overflow-y: auto; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+  aside section { display: flex; flex-direction: column; gap: var(--s2); }
+  #players { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .player { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 var(--s3); padding: var(--s2) var(--s3); background: var(--raised); border-radius: var(--radius); border: 1px solid transparent; }
+  .player.you { border-color: var(--accent); }
+  .player.off { opacity: .55; }
+  .avatar { grid-row: span 2; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; text-shadow: 0 0 3px #000; }
+  .player b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player small { grid-column: 2; color: var(--muted); font-size: var(--text-s); }
+  .score { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--s1); }
+  .score strong { font-size: var(--text-l); min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .score .btn { min-width: 32px; min-height: 32px; padding: 0; }
+  .field { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); color: var(--muted); }
+  #preview { display: flex; justify-content: center; }
+  #actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .hint { color: var(--muted); }
+  #log { list-style: none; padding: 0; color: var(--muted); }
+  #log li:first-child { color: var(--ink); }
+
+  footer { grid-area: dock; padding: var(--s2) var(--s4) var(--s3); background: var(--panel); border-top: 1px solid var(--line); min-width: 0; }
+  #hand { display: flex; gap: var(--s2); padding: var(--s2) var(--s1) var(--s1); min-height: calc(var(--card) * 14 + 16px); overflow-x: auto; align-items: center; --card: 10px; }
+  #hand:empty::before { content: "Your hand is empty. Select a deck and draw a card."; margin: auto; color: var(--muted); }
+
+  #banner { position: fixed; top: 72px; left: 50%; translate: -50% 0; z-index: 10; padding: var(--s3) var(--s4); background: #7a2632; border-radius: var(--radius); box-shadow: 0 8px 24px #0009; max-width: calc(100vw - 32px); }
+  dialog { margin: auto; padding: var(--s5); width: min(360px, calc(100vw - 32px)); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  dialog::backdrop { background: #000a; }
+  dialog form { display: flex; flex-direction: column; gap: var(--s4); }
+  dialog .group { justify-content: flex-end; }
+
+  /* Game pieces. Sizes inside #table are table units; the table is scaled to fit. */
+  .item, .pile { position: absolute; border: 0; padding: 0; background: none; color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; white-space: pre-line; line-height: 1.15; font-family: system-ui, sans-serif; touch-action: none; user-select: none; cursor: grab; transition: left .15s, top .15s, transform .15s, translate .1s; }
+  .item > *, .pile > * { pointer-events: none; }
+  .locked { cursor: default; touch-action: auto; }
+
+  /* Cards measure everything in em, so one font-size scales the whole card. */
+  .card { border-radius: .9em; background: #fffdf7; box-shadow: 0 .2em .5em #0008, inset 0 0 0 .4em var(--c); overflow: hidden; }
+  .card:hover { translate: 0 -4px; }
+  .card span { max-width: 100%; }
+  .card .corner { position: absolute; top: .6em; left: .7em; font-size: 2em; font-weight: 800; color: var(--c); line-height: 1; }
+  .card .corner + .corner { top: auto; left: auto; bottom: .6em; right: .7em; rotate: 180deg; }
+  .card .pip { font-size: 5em; color: var(--c); line-height: 1; }
+  .card .text { font-size: 1.6em; font-weight: 700; padding: .5em; }
+  [data-game=colours] .card:not(.down) { background: var(--c); box-shadow: 0 .2em .5em #0008, inset 0 0 0 .4em #fffdf7; }
+  .card .panel { width: 7.6em; height: 10em; border-radius: 1.2em; background: #fffdf7; color: var(--c); display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; }
+  .card .panel span:first-child { font-size: 2.7em; }
+  .card .panel span + span { font-size: 2.4em; }
+  .card.deed { justify-content: flex-start; }
+  .card .band { align-self: stretch; height: 1.4em; background: var(--c); flex: none; }
+  .card .name { font-size: 1.55em; font-weight: 800; padding: .3em .4em 0; min-height: 2.6em; display: flex; align-items: center; }
+  .card .price { font-size: 2em; font-weight: 800; }
+  .card .rent { font-size: 1.35em; padding: 0 .5em; line-height: 1.2; }
+  /* On the table, title cards show name and price large; rent is in the hand and preview. */
+  #table .card .rent { display: none; }
+  #table .card .name { font-size: 1.9em; min-height: 3.2em; }
+  #table .card .price { font-size: 2.6em; }
+  .down, .pile { border-radius: .9em; background: repeating-linear-gradient(45deg, #fff2 0 .5em, transparent .5em 1.1em), var(--c); box-shadow: 0 .2em .5em #0008, inset 0 0 0 .4em #fffdf7; color: #fff; }
+  .pile { width: 80px; height: 112px; font-size: 10px; cursor: pointer; box-shadow: .3em .3em 0 #ddd8, .6em .6em 0 #0007, inset 0 0 0 .4em #fffdf7; }
+  [data-game=cards] .pile, [data-game=colours] .pile { width: 100px; height: 140px; }
+  .pile span, .hex span { background: #000b; color: #fff; border-radius: 6px; padding: 2px 6px; font-weight: 700; }
+  .pile span { font-size: 16px; }
+  .pile span + span { font-size: 20px; margin-top: 4px; }
+
+  .hex { background: linear-gradient(160deg, #fff4, transparent 45%, #0004), var(--c); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); justify-content: flex-start; padding-top: 28px; }
+  .hex span { font-size: 17px; }
+  .space { background: #f4f0e2; border: 1px solid #0006; justify-content: flex-start; font-size: 16px; font-weight: 700; }
+  .space .band { align-self: stretch; height: 12px; flex: none; background: var(--c); margin-bottom: 2px; }
+  .space .cost { font-weight: 400; }
+  .note { color: #fff; font-size: 22px; line-height: 1.5; background: #0003; border-radius: 16px; }
+  .number { background: var(--c); border-radius: 50%; font-weight: 800; font-size: 22px; box-shadow: 0 3px 0 #0006; }
+  .number.hot { color: #b00020; }
+  .number.port { font-size: 15px; }
+  .piece svg { width: 100%; height: 100%; fill: var(--c); stroke: #111; stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 2px 1px #0008); }
+  .road { background: var(--c); border: 1.5px solid #111; border-radius: 4px; box-shadow: 0 2px 2px #0008; }
+  .die { border-radius: 12px; box-shadow: 0 4px 0 #0007, inset 0 -3px 6px #0003; background: radial-gradient(circle, #151515 60%, transparent 65%) no-repeat, var(--c); background-size: 12px 12px; }
+  .die[data-v="1"] { background-position: 22px 22px; }
+  .die:not([data-v="1"]) { --d: radial-gradient(circle, #151515 60%, transparent 65%) no-repeat; }
+  .die[data-v="2"] { background: var(--d) 8px 8px, var(--d) 36px 36px, var(--c); }
+  .die[data-v="3"] { background: var(--d) 8px 8px, var(--d) 22px 22px, var(--d) 36px 36px, var(--c); }
+  .die[data-v="4"] { background: var(--d) 8px 8px, var(--d) 36px 8px, var(--d) 8px 36px, var(--d) 36px 36px, var(--c); }
+  .die[data-v="5"] { background: var(--d) 8px 8px, var(--d) 36px 8px, var(--d) 22px 22px, var(--d) 8px 36px, var(--d) 36px 36px, var(--c); }
+  .die[data-v="6"] { background: var(--d) 8px 8px, var(--d) 36px 8px, var(--d) 8px 22px, var(--d) 36px 22px, var(--d) 8px 36px, var(--d) 36px 36px, var(--c); }
+  .die:not([data-v="1"]) { background-size: 12px 12px; }
+  .selected { outline: 4px solid var(--focus); outline-offset: 2px; }
   .hex.selected { filter: brightness(1.3); }
-  #hand { display: flex; gap: 6px; padding: 8px; min-height: 130px; overflow-x: auto; background: #222b31; }
-  #hand .item { position: static; flex: none; touch-action: pan-x; }
-  #log { position: absolute; left: 8px; bottom: 8px; margin: 0; padding: 6px 8px; list-style: none; background: #000a; border-radius: 6px; font-size: 12px; pointer-events: none; }
+  #hand .item, #preview .item { position: relative; flex: none; }
+  #hand .item { touch-action: pan-x; }
+  #preview .item { cursor: default; font-size: 16px; translate: none; }
+
+  @media (max-height: 900px) { #hand { --card: 8px; } }
+  @media (pointer: coarse) { :root { --control: 44px; } }
+  @media (max-width: 999px) {
+    body { grid-template: "top" auto "stage" minmax(0, 1fr) "side" minmax(0, 26dvh) "dock" auto / minmax(0, 1fr); }
+    aside { border-left: 0; border-top: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: var(--s4); }
+    aside section { flex: 1 1 240px; }
+    #selection { order: -1; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+    #title, #dealing { flex-basis: 100%; }
+    #preview:empty { display: none; }
+    #preview .item { font-size: 8px; }
+    #actions { flex: 1; align-content: flex-start; }
+    #hand { --card: 8px; }
+  }
+  @media (max-width: 599px) { h1 { display: none; } header { padding: var(--s2); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <input id="name" aria-label="Your name" placeholder="Your name" maxlength="20" style="width:9em">
-  <select id="game" aria-label="Game">
-    <option value="cards">Playing cards</option>
-    <option value="colours">Colour cards</option>
-    <option value="hexes">Hex settlers</option>
-    <option value="streets">Street trader</option>
-  </select>
-  <button id="new">New game</button>
-  <span id="players" style="display:contents"></span>
-  <label>Amount <input id="amount" type="number" value="1" min="1" style="width:5em"></label>
+  <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 3.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm4 3.8a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm4 3.8a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z"/></svg>Tabletop</h1>
+  <div class="group">
+    <select id="game" aria-label="Game">
+      <option value="cards">Playing cards</option>
+      <option value="colours">Colour cards</option>
+      <option value="hexes">Hex settlers</option>
+      <option value="streets">Street trader</option>
+    </select>
+    <button class="btn primary" id="new">New game</button>
+  </div>
+  <div class="group" role="group" aria-label="Zoom">
+    <button class="btn icon" id="out" aria-label="Zoom out">−</button>
+    <button class="btn" id="fit">Fit</button>
+    <button class="btn icon" id="in" aria-label="Zoom in">+</button>
+  </div>
+  <button class="btn" id="rename">Your name</button>
 </header>
-<div id="actions" aria-live="polite"></div>
-<main><div id="table"></div><ul id="log" aria-live="polite"></ul></main>
-<div id="hand" aria-label="Your hand"></div>
+<main><div id="stage"><div id="table"></div></div></main>
+<aside>
+  <section aria-label="Players">
+    <h2 id="scoring">Players</h2>
+    <ul id="players"></ul>
+    <label class="field">+ / − changes score by <input id="step" type="number" value="1" min="1"></label>
+  </section>
+  <section id="selection" aria-label="Selection">
+    <h2 id="title">Selection</h2>
+    <div id="preview"></div>
+    <label class="field" id="dealing" hidden>Cards to deal each <input id="deal" type="number" value="5" min="1" max="20"></label>
+    <div id="actions"></div>
+  </section>
+  <section aria-label="Activity">
+    <h2>Activity</h2>
+    <ul id="log" aria-live="polite"></ul>
+  </section>
+</aside>
+<footer>
+  <h2 class="hidden-label">Your hand</h2>
+  <div id="hand" aria-label="Your hand"></div>
+</footer>
+<div id="banner" role="alert" hidden></div>
+<dialog id="namer" aria-label="Your name">
+  <form method="dialog">
+    <label for="name">What should your friends call you?</label>
+    <input id="name" maxlength="20" placeholder="Your name" autocomplete="nickname">
+    <div class="group"><button class="btn" value="">Cancel</button><button class="btn primary" value="ok" id="save">Save</button></div>
+  </form>
+</dialog>
+<dialog id="confirmer" aria-labelledby="question">
+  <form method="dialog">
+    <p id="question"></p>
+    <div class="group"><button class="btn" value="">Cancel</button><button class="btn primary" value="ok">Yes, do it</button></div>
+  </form>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 const key = new URLSearchParams(location.search).get('key');
 let token = localStorage.token;
 if (!token) token = localStorage.token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
-let socket, state, selected = null, dragging = false, scale = 1;
+const SEATS = ['#c92a2a', '#1c6dd0', '#8a8f98', '#c96a00', '#2b8a3e', '#7b2d9e', '#222', '#c2408a'];
+const ICONS = {
+  Settlement: 'M3 11 12 3l9 8v10H3Z',
+  City: 'M2 21V9l6-6 6 6v3h8v9Z',
+  House: 'M3 11 12 3l9 8v10H3Z',
+  Hotel: 'M3 21V7l4-4h10l4 4v14h-6v-5H9v5Z',
+  Thief: 'M12 2a5 5 0 0 1 3 9l5 11H4l5-11a5 5 0 0 1 3-9Z',
+  Token: 'M12 2a5 5 0 0 1 3 9l5 11H4l5-11a5 5 0 0 1 3-9Z',
+};
+
+let socket, state, selected = null, dragging = false, scale = 1, zoom = 1, renaming = false, full = false;
 const elements = new Map();
-const send = op => socket.readyState === 1 && socket.send(JSON.stringify(op));
+const drawn = {};
+const send = op => socket?.readyState === 1 && socket.send(JSON.stringify(op));
+const amount = id => Math.max(1, Math.trunc($(id).value) || 1);
+
+function banner(text) { $('banner').textContent = text; $('banner').hidden = !text; }
 
 function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?key=${encodeURIComponent(key)}`);
   socket.onopen = () => socket.send(JSON.stringify({ token, name: localStorage.name || '' }));
   socket.onmessage = e => {
     const data = JSON.parse(e.data);
-    if (data.error) return status(data.error);
+    if (data.error) { full = true; return banner(data.error); }
+    banner('');
     state = data;
     if (!dragging) render();
   };
-  socket.onclose = () => { status('Disconnected. Retrying… (check that you used the newest link)'); setTimeout(connect, 2000); };
+  socket.onclose = () => {
+    if (full) return;
+    if (renaming) { renaming = false; return connect(); }
+    banner('Disconnected. Retrying… Check that you are using the newest link.');
+    setTimeout(connect, 2000);
+  };
 }
 
-function status(text) { $('actions').replaceChildren(text); }
-
-function el(tag, text, onclick) {
+function el(tag, className, text) {
   const node = document.createElement(tag);
-  node.textContent = text;
-  if (onclick) node.onclick = onclick;
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
   return node;
 }
 
+function button(label, onclick, className = 'btn') {
+  const node = el('button', className, label);
+  node.onclick = onclick;
+  return node;
+}
+
+function ask(question) {
+  $('question').textContent = question;
+  const dialog = $('confirmer');
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(done => dialog.addEventListener('close', () => done(dialog.returnValue === 'ok'), { once: true }));
+}
+
+/** Rebuilds a part of the page only when its data changed, so other players' moves don't steal focus or clicks. */
+function changed(part, data) {
+  const signature = JSON.stringify(data);
+  if (drawn[part] === signature) return false;
+  drawn[part] = signature;
+  return true;
+}
+
+/** What is printed on a piece. Only uses `label`, which the server blanks for face-down cards. */
+function face(item) {
+  const span = (className, text) => el('span', className, text);
+  if (item.kind === 'card') {
+    if (!item.up) return [];
+    const lines = item.label.split('\n');
+    if (lines.length > 2) return [span('band'), span('name', lines[0]), span('price', lines[1]), span('rent', lines.slice(2).join('\n'))];
+    if (state.game === 'cards') return [span('corner', item.label), span('pip', item.label.slice(-1)), span('corner', item.label)];
+    if (state.game === 'colours') {
+      const panel = el('span', 'panel');
+      panel.append(...item.label.split(' ').map(part => span('', part)));
+      return [panel];
+    }
+    return [span('text', item.label)];
+  }
+  if (item.kind === 'piece') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', ICONS[item.label] || ICONS.Token);
+    svg.append(path);
+    return [svg];
+  }
+  if (item.kind === 'space') {
+    const [name, cost] = item.label.split('\n');
+    return [span('band'), span('', name), ...(cost ? [span('cost', cost)] : [])];
+  }
+  if (item.kind === 'hex') return [span('', item.label)];
+  if (item.kind === 'road' || item.kind === 'die') return [];
+  return [item.label];
+}
+
+const describe = item => !item.up ? 'Face-down card' : item.kind === 'die' ? `Die showing ${item.label}` : item.label.replaceAll('\n', ', ') || item.kind;
+
 function paint(node, item) {
-  node.className = `item ${item.kind}${item.up ? '' : ' down'}${item.label.length > 8 ? ' long' : ''}${selected === 'i' + item.id ? ' selected' : ''}`;
-  node.textContent = item.label;
-  node.style.setProperty('--c', item.color);
-  node.style.width = item.w + 'px';
-  node.style.height = item.h + 'px';
-  node.setAttribute('aria-label', item.up ? `${item.kind} ${item.label}` : 'face-down card');
+  const extra = item.kind === 'number' ? (['6', '8'].includes(item.label) ? ' hot' : item.label.includes(':') ? ' port' : '')
+    : item.label.split('\n').length > 2 && item.kind === 'card' ? ' deed' : '';
+  node.className = `item ${item.kind}${extra}${item.up ? '' : ' down'}${item.locked ? ' locked' : ''}${selected === 'i' + item.id ? ' selected' : ''}`;
+  node.replaceChildren(...face(item));
+  node.style.setProperty('--c', item.color || 'transparent');
+  node.dataset.v = item.kind === 'die' ? item.label : '';
+  node.setAttribute('aria-label', describe(item));
+}
+
+/** Cards in the hand and the preview keep their shape at a chosen size. */
+function sizeCard(node, item, unit) {
+  Object.assign(node.style, { width: `calc(${item.w / 10} * ${unit})`, height: `calc(${item.h / 10} * ${unit})`, fontSize: unit });
 }
 
 function render() {
   if (!state) return;
-  if (document.activeElement !== $('game')) $('game').value = state.game;
+  document.body.dataset.game = state.game;
+  if (changed('game', state.game)) { $('game').value = state.game; centre(); }
+  const me = state.players[state.you];
+  $('rename').textContent = me.name;
 
-  $('players').replaceChildren(...state.players.map((p, n) => {
-    const box = el('span', `${p.name}${n === state.you ? ' (you)' : ''}: ${p.score} ${state.score_name}, ${p.hand} cards `);
-    box.className = 'player' + (p.online ? '' : ' off');
-    for (const [sign, factor] of [['−', -1], ['+', 1]]) {
-      const b = el('button', sign, () => send({ op: 'score', player: n, delta: factor * (Math.trunc($('amount').value) || 1) }));
-      b.setAttribute('aria-label', `${sign === '+' ? 'Add to' : 'Take from'} ${p.name}`);
-      box.append(b);
-    }
-    return box;
-  }));
+  if (changed('seats', [state.players.length, state.you])) {
+    $('players').replaceChildren(...state.players.map((_, n) => {
+      const row = el('li');
+      const score = el('span', 'score');
+      score.append(
+        button('−', () => send({ op: 'score', player: n, delta: -amount('step') })),
+        el('strong'),
+        button('+', () => send({ op: 'score', player: n, delta: amount('step') })));
+      row.append(el('span', 'avatar'), el('b'), el('small'), score);
+      row.firstChild.style.background = SEATS[n];
+      return row;
+    }));
+  }
+  $('scoring').textContent = `Players · ${state.score_name}`;
+  state.players.forEach((p, n) => {
+    const row = $('players').children[n];
+    const [avatar, name, detail, score] = row.children;
+    row.className = `player${n === state.you ? ' you' : ''}${p.online ? '' : ' off'}`;
+    avatar.textContent = p.name[0].toUpperCase();
+    name.textContent = p.name;
+    detail.textContent = `${n === state.you ? 'you · ' : ''}${p.hand} card${p.hand === 1 ? '' : 's'}${p.online ? '' : ' · away'}`;
+    score.children[1].textContent = p.score;
+    score.firstChild.setAttribute('aria-label', `Take from ${p.name}`);
+    score.lastChild.setAttribute('aria-label', `Add to ${p.name}`);
+  });
 
   const alive = new Set();
   const hand = [];
@@ -119,15 +364,17 @@ function render() {
       elements.set(k, node);
       node.onpointerdown = e => startDrag(e, node);
       // Keyboard users select with Enter or Space; pointers are handled by startDrag.
-      node.onclick = e => { if (e.detail === 0) select(k); };
+      node.onclick = e => { if (e.detail === 0 && !node.item.locked) select(k); };
     }
     node.item = item;
+    node.tabIndex = item.locked ? -1 : 0;
     paint(node, item);
     if (item.owner === null) {
-      Object.assign(node.style, { left: item.x + 'px', top: item.y + 'px', zIndex: z + 1, transform: `rotate(${item.rot}deg)` });
+      Object.assign(node.style, { left: item.x + 'px', top: item.y + 'px', width: item.w + 'px', height: item.h + 'px', fontSize: item.kind === 'card' ? item.w / 10 + 'px' : '', zIndex: z + 1, transform: `rotate(${item.rot}deg)` });
       if (node.parentNode !== $('table')) $('table').append(node);
     } else {
       Object.assign(node.style, { left: '', top: '', zIndex: '', transform: '' });
+      sizeCard(node, item, 'var(--card)');
       hand.push(node);
     }
   });
@@ -142,7 +389,8 @@ function render() {
       $('table').append(node);
     }
     node.className = 'pile' + (selected === k ? ' selected' : '');
-    node.textContent = `${p.name}\n${p.count}`;
+    node.replaceChildren(el('span', '', p.name), el('span', '', p.count));
+    node.setAttribute('aria-label', `${p.name} pile, ${p.count} cards`);
     node.style.setProperty('--c', p.back);
     Object.assign(node.style, { left: p.x + 'px', top: p.y + 'px' });
   });
@@ -151,49 +399,70 @@ function render() {
   if (hand.length !== $('hand').children.length || hand.some((n, i) => $('hand').children[i] !== n)) $('hand').replaceChildren(...hand);
   if (!alive.has(selected)) selected = null;
 
-  $('log').replaceChildren(...state.log.slice(-5).map(line => el('li', line)));
-  // Leave an open "give to" list alone.
-  if (document.activeElement?.tagName !== 'SELECT' || !$('actions').contains(document.activeElement)) actions();
+  if (changed('log', state.log)) $('log').replaceChildren(...state.log.slice(-6).reverse().map(line => el('li', '', line)));
+  actions();
 }
 
 function select(k) {
   selected = k;
-  document.activeElement?.tagName === 'SELECT' && document.activeElement.blur();
   render();
 }
 
 function actions() {
-  const bar = $('actions');
-  const act = (label, op) => el('button', label, () => send(op));
-  if (selected?.startsWith('p')) {
-    const n = +selected.slice(1), p = state.piles[n];
-    bar.replaceChildren(p.name + ':',
-      act('Draw', { op: 'draw', pile: n }),
+  const pile = selected?.startsWith('p') ? state.piles[+selected.slice(1)] : null;
+  const item = !pile && selected ? elements.get(selected)?.item : null;
+  const others = state.players.map(p => p.name);
+  $('title').textContent = pile ? `${pile.name} · ${pile.count} left`
+    : !item ? 'Selection'
+    : item.kind !== 'card' ? describe(item)
+    : item.owner === null ? 'Card on the table' : 'Card in your hand';
+  if (!changed('actions', [selected, pile?.name, item && [item.kind === 'die' || item.label, item.up, item.owner], others, state.game])) return;
+
+  $('dealing').hidden = !pile;
+  $('preview').replaceChildren();
+  const buttons = [];
+  const act = (label, op, primary) => button(label, () => send(op), primary ? 'btn primary' : 'btn');
+
+  if (pile) {
+    const n = +selected.slice(1);
+    buttons.push(
+      act('Draw', { op: 'draw', pile: n }, true),
+      button('Deal to everyone', () => send({ op: 'deal', pile: n, n: amount('deal') })),
       act('Turn over top', { op: 'reveal', pile: n }),
-      el('button', 'Deal to everyone', () => send({ op: 'deal', pile: n, n: Math.trunc($('amount').value) || 1 })),
       act('Shuffle', { op: 'shuffle', pile: n }),
-      el('button', 'Collect face-up cards', () => confirm(`Put all face-up ${p.name} cards back and shuffle?`) && send({ op: 'collect', pile: n })),
-      '(Deal uses "Amount")');
-    return;
-  }
-  const item = selected && elements.get(selected)?.item;
-  if (!item) return bar.replaceChildren('Select a piece or a pile. Drag to move; drag a card from your hand onto the table to play it.');
-  const id = item.id, buttons = [];
-  if (item.owner !== null) {
-    const middle = { x: 700 + Math.random() * 80, y: 420 + Math.random() * 80 };
-    buttons.push(act('Play face up', { op: 'play', id, up: true, ...middle }), act('Play face down', { op: 'play', id, up: false, ...middle }));
-    const give = document.createElement('select');
-    give.setAttribute('aria-label', 'Give card to');
-    give.append(new Option('Give to…', ''), ...state.players.map((p, n) => new Option(p.name, n)).filter((_, n) => n !== state.you));
-    give.onchange = () => { send({ op: 'give', id, to: +give.value }); give.blur(); };
-    buttons.push(give);
+      button('Collect face-up cards', async () => await ask(`Put all face-up ${pile.name} cards back and shuffle?`) && send({ op: 'collect', pile: n })));
+  } else if (item) {
+    const id = item.id;
+    if (item.kind === 'card') {
+      const big = el('div');
+      paint(big, item);
+      big.classList.remove('selected');
+      sizeCard(big, item, '1em');
+      big.style.fontSize = '';
+      big.style.width = item.w / 10 + 'em';
+      big.style.height = item.h / 10 + 'em';
+      big.setAttribute('role', 'img');
+      $('preview').append(big);
+    }
+    if (item.owner !== null) {
+      const play = up => () => send({ op: 'play', id, up, x: 700 + Math.random() * 80, y: 420 + Math.random() * 80 });
+      buttons.push(button('Play face up', play(true), 'btn primary'), button('Play face down', play(false)));
+      const give = document.createElement('select');
+      give.setAttribute('aria-label', 'Give card to');
+      give.append(new Option('Give to…', ''), ...state.players.map((p, n) => new Option(p.name, n)).filter((_, n) => n !== state.you));
+      give.onchange = () => send({ op: 'give', id, to: +give.value });
+      buttons.push(give);
+    } else {
+      if (item.kind === 'card') buttons.push(act('Take to hand', { op: 'take', id }, true), act('Flip', { op: 'flip', id }));
+      if (item.kind === 'die') buttons.push(act('Roll', { op: 'roll', id }, true));
+      buttons.push(act('Rotate', { op: 'rotate', id }));
+    }
+    // Title cards in the street game belong to no pile.
+    if (item.kind === 'card' && !(state.game === 'streets' && item.label.includes('Rent'))) buttons.push(act('Under its pile', { op: 'return', id }));
   } else {
-    if (item.kind === 'card') buttons.push(act('Flip', { op: 'flip', id }), act('Take to hand', { op: 'take', id }));
-    if (item.kind === 'die') buttons.push(act('Roll', { op: 'roll', id }));
-    buttons.push(act('Rotate', { op: 'rotate', id }));
+    buttons.push(el('p', 'hint', 'Click a piece or deck to see what you can do with it. Drag to move. Drag a card from your hand onto the table to play it.'));
   }
-  if (item.kind === 'card' && state.piles.length && !(state.game === 'streets' && item.label.includes('Rent'))) buttons.push(act('Under its pile', { op: 'return', id }));
-  bar.replaceChildren((item.up ? item.label || item.kind : 'Face-down card') + ':', ...buttons);
+  $('actions').replaceChildren(...buttons);
 }
 
 function startDrag(e, node) {
@@ -206,7 +475,8 @@ function startDrag(e, node) {
   const from = { x: e.clientX, y: e.clientY };
   // On the table use the stored position: a rotated piece's screen box does not start at its x/y.
   const box = node.getBoundingClientRect(), origin = $('table').getBoundingClientRect();
-  const grab = inHand ? { x: e.clientX - box.left, y: e.clientY - box.top }
+  const grab = inHand
+    ? { x: (e.clientX - box.left) / box.width * item.w, y: (e.clientY - box.top) / box.height * item.h }
     : { x: (e.clientX - origin.left) / scale - item.x, y: (e.clientY - origin.top) / scale - item.y };
   let ghost = null, at = null;
   const move = m => {
@@ -214,7 +484,10 @@ function startDrag(e, node) {
     if (!ghost) {
       dragging = true;
       ghost = inHand ? node.cloneNode(true) : node;
-      if (inHand) $('table').append(ghost);
+      if (inHand) {
+        $('table').append(ghost);
+        Object.assign(ghost.style, { width: item.w + 'px', height: item.h + 'px', fontSize: item.w / 10 + 'px' });
+      }
       Object.assign(ghost.style, { position: 'absolute', zIndex: 99999, transition: 'none' });
     }
     const table = $('table').getBoundingClientRect();
@@ -231,7 +504,8 @@ function startDrag(e, node) {
       if (inHand) {
         ghost.remove();
         const area = document.querySelector('main').getBoundingClientRect();
-        if (u.type === 'pointerup' && u.clientY < area.bottom && u.clientY > area.top) send({ op: 'play', id: item.id, up: !u.shiftKey, ...at });
+        const onTable = u.clientX > area.left && u.clientX < area.right && u.clientY > area.top && u.clientY < area.bottom;
+        if (u.type === 'pointerup' && onTable) send({ op: 'play', id: item.id, up: !u.shiftKey, ...at });
       } else if (u.type === 'pointerup') {
         send({ op: 'move', id: item.id, ...at });
         // Show it where it was dropped until the server answers.
@@ -247,27 +521,72 @@ function startDrag(e, node) {
 }
 
 addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape' && selected) return select(null);
   const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   const item = selected && elements.get(selected)?.item;
   if (!step || !item || item.owner !== null || item.locked || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
   e.preventDefault();
   send({ op: 'move', id: item.id, x: item.x + step[0] * 20, y: item.y + step[1] * 20 });
 });
+// A click on bare felt clears the selection.
+$('table').onclick = e => { if (e.target === $('table') && selected) select(null); };
 
 function fit() {
   const area = document.querySelector('main');
-  // On narrow screens keep pieces big enough to touch and let the table scroll.
-  scale = Math.max(0.5, Math.min(area.clientWidth / 1600, area.clientHeight / 1000));
+  // 40px leaves room for the wooden rim. The floor keeps pieces big enough to touch; small screens scroll.
+  scale = Math.max(0.4, Math.min((area.clientWidth - 40) / 1600, (area.clientHeight - 40) / 1000)) * zoom;
   $('table').style.transform = `scale(${scale})`;
-  area.style.overflow = 1600 * scale > area.clientWidth + 1 || 1000 * scale > area.clientHeight + 1 ? 'auto' : 'hidden';
+  Object.assign($('stage').style, { width: 1600 * scale + 'px', height: 1000 * scale + 'px' });
 }
-addEventListener('resize', fit);
-$('new').onclick = () => confirm('Clear the table and set up this game for everyone?') && send({ op: 'load', game: $('game').value });
+/** When the table is bigger than its window (phones), start where the game is. */
+function centre() {
+  const [x, y] = { cards: [650, 490], colours: [650, 490], hexes: [640, 390], streets: [430, 430] }[state.game];
+  const area = document.querySelector('main');
+  area.scrollTo(x * scale + 20 - area.clientWidth / 2, y * scale + 20 - area.clientHeight / 2);
+}
+function setZoom(value) {
+  const area = document.querySelector('main'), stage = $('stage');
+  const middle = () => [area.getBoundingClientRect().left + area.clientWidth / 2, area.getBoundingClientRect().top + area.clientHeight / 2];
+  const [x, y] = middle(), before = stage.getBoundingClientRect();
+  const at = [(x - before.left) / before.width, (y - before.top) / before.height];
+  zoom = Math.min(3, Math.max(0.5, value));
+  fit();
+  const after = stage.getBoundingClientRect(), [nx, ny] = middle();
+  area.scrollBy(after.left + at[0] * after.width - nx, after.top + at[1] * after.height - ny);
+}
+$('in').onclick = () => setZoom(zoom * 1.25);
+$('out').onclick = () => setZoom(zoom / 1.25);
+$('fit').onclick = () => setZoom(1);
 new ResizeObserver(fit).observe(document.querySelector('main'));
-$('name').value = localStorage.name || '';
-// Reconnecting with the same token keeps the seat and updates the name.
-$('name').onchange = () => { localStorage.name = $('name').value; socket.close(); };
-connect();
+
+$('new').onclick = async () => {
+  const picker = $('game'), game = picker.value;
+  if (await ask(`Clear the table and set up ${picker.selectedOptions[0].text} for everyone?`)) send({ op: 'load', game });
+  else picker.value = state.game;
+};
+
+function editName() {
+  $('name').value = localStorage.name || '';
+  $('namer').returnValue = '';
+  $('namer').showModal();
+}
+$('rename').onclick = editName;
+// Enter in the box should save, not press the first button (Cancel).
+$('name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('save').click(); } };
+$('namer').onclose = () => {
+  const name = $('name').value.trim();
+  if ($('namer').returnValue !== 'ok' || !name) return;
+  localStorage.name = name;
+  // Reconnecting with the same token keeps the seat and updates the name.
+  if (socket?.readyState === 1) { renaming = true; socket.close(); }
+};
+
+if (!key) banner('This link has no key. Ask the host for the full link, ending in ?key=…');
+else {
+  connect();
+  if (!localStorage.name) editName();
+}
 </script>
 </body>
 </html>

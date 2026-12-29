@@ -30,10 +30,11 @@ fn place(t: &mut Table, kind: &'static str, rect: (f64, f64, f64, f64), label: &
 /// Adds a face-down, shuffled pile of (label, colour) cards.
 fn pile(t: &mut Table, name: &'static str, back: &'static str, x: f64, y: f64, cards: Vec<(String, &str)>) {
     let index = t.piles.len();
+    let (w, h) = if matches!(t.game, "cards" | "colours") { (100.0, 140.0) } else { (80.0, 112.0) };
     let cards = cards
         .into_iter()
         .map(|(label, color)| {
-            let mut c = item(t, "card", (x, y, 70.0, 100.0), &label, color);
+            let mut c = item(t, "card", (x, y, w, h), &label, color);
             c.up = false;
             c.home = Some(index);
             c
@@ -80,7 +81,7 @@ fn cards(t: &mut Table) {
 fn colours(t: &mut Table) {
     let mut deck = Vec::new();
     // Each colour also has a shape, for players who can't tell the colours apart.
-    for (color, shape) in [("#c22", "●"), ("#b80", "▲"), ("#282", "■"), ("#25b", "◆")] {
+    for (color, shape) in [("#c22", "●"), ("#8a5d00", "▲"), ("#1f7a1f", "■"), ("#25b", "◆")] {
         deck.push((format!("0 {shape}"), color));
         for face in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Skip", "Turn", "+2"] {
             deck.push((format!("{face} {shape}"), color));
@@ -127,7 +128,7 @@ fn hexes(t: &mut Table) {
     let tiles: Vec<(f64, f64)> = t.items.iter().filter(|i| i.label != "Waste").map(|i| (i.x, i.y)).collect();
     for (x, y) in tiles {
         let n = numbers.pop().expect("18 numbers for 18 tiles");
-        place(t, "number", (x + 42.0, y + 80.0, 36.0, 36.0), &n.to_string(), "#f4ecd8");
+        place(t, "number", (x + 37.0, y + 74.0, 46.0, 46.0), &n.to_string(), "#f4ecd8");
     }
     place(t, "piece", (robber.0, robber.1, 34.0, 34.0), "Thief", "#111");
 
@@ -135,7 +136,7 @@ fn hexes(t: &mut Table) {
     ports.shuffle(&mut rand::rng());
     let spots = [(390., 110.), (640., 100.), (850., 180.), (960., 370.), (850., 640.), (640., 720.), (390., 710.), (280., 520.), (280., 300.)];
     for (label, (x, y)) in ports.iter().zip(spots) {
-        place(t, "number", (x, y, 56.0, 56.0), label, "#bde");
+        place(t, "number", (x, y, 64.0, 64.0), label, "#bde");
     }
 
     for (name, back, x) in [
@@ -163,10 +164,10 @@ fn hexes(t: &mut Table) {
         let top = 30.0 + p as f64 * 210.0;
         for i in 0..15 {
             let (col, row) = ((i % 5) as f64, (i / 5) as f64);
-            place(t, "road", (1150.0 + col * 60.0, top + row * 20.0, 50.0, 12.0), "", color);
+            place(t, "road", (1150.0 + col * 60.0, top + row * 20.0, 50.0, 12.0), "Road", color);
         }
         for i in 0..5 {
-            place(t, "piece", (1150.0 + i as f64 * 45.0, top + 75.0, 32.0, 32.0), "S", color);
+            place(t, "piece", (1150.0 + i as f64 * 45.0, top + 75.0, 32.0, 32.0), "Settlement", color);
         }
         for i in 0..4 {
             place(t, "piece", (1150.0 + i as f64 * 55.0, top + 125.0, 46.0, 46.0), "City", color);
@@ -221,7 +222,7 @@ const SPACES: [(&str, &str, u32); 40] = [
 ];
 
 fn streets(t: &mut Table) {
-    for (i, &(name, color, _)) in SPACES.iter().enumerate() {
+    for (i, &(name, color, price)) in SPACES.iter().enumerate() {
         let step = (i % 10) as f64;
         let (col, row) = match i / 10 {
             0 => (10.0 - step, 10.0),
@@ -229,23 +230,24 @@ fn streets(t: &mut Table) {
             2 => (step, 0.0),
             _ => (10.0, step),
         };
-        place(t, "space", (20.0 + col * 84.0, 20.0 + row * 84.0, 82.0, 82.0), name, color);
+        let label = if price > 0 { format!("{name}\n{price}") } else { name.to_string() };
+        place(t, "space", (20.0 + col * 84.0, 20.0 + row * 84.0, 82.0, 82.0), &label, color);
         t.items.last_mut().expect("just added").locked = true;
     }
 
-    place(t, "note", (420.0, 610.0, 420.0, 150.0), "Street rent\nWhole colour set: x2\n1 / 2 / 3 / 4 houses: x5 / x15 / x30 / x40\nHotel: x50\nArrest sends you to the Lockup", "");
+    place(t, "note", (330.0, 610.0, 510.0, 210.0), "Street rent\nWhole colour set: x2\n1 / 2 / 3 / 4 houses: x5 / x15 / x30 / x40\nHotel: x50\nArrest sends you to the Lockup", "");
     t.items.last_mut().expect("just added").locked = true;
 
     // Title cards lie face up so anyone can take the one they buy.
     let deeds: Vec<_> = SPACES.iter().filter(|s| s.2 > 0).collect();
     for (i, &&(name, color, price)) in deeds.iter().enumerate() {
-        let (x, y) = (960.0 + (i % 7) as f64 * 90.0, 20.0 + (i / 7) as f64 * 120.0);
+        let (x, y) = (960.0 + (i % 7) as f64 * 90.0, 20.0 + (i / 7) as f64 * 138.0);
         let rent = match color {
             "#999" => "Rent 25, doubles\nper station".to_string(),
             "#578" => "Rent: dice x4, or x10 with both".to_string(),
             _ => format!("Rent {}\nHouse costs {}", price / 10, price / 2),
         };
-        place(t, "card", (x, y, 84.0, 112.0), &format!("{name}\n{price}\n{rent}"), color);
+        place(t, "card", (x, y, 88.0, 134.0), &format!("{name}\n{price}\n{rent}"), color);
     }
 
     let fortune = [
@@ -269,15 +271,15 @@ fn streets(t: &mut Table) {
     pile(t, "Town Fund", "#a72", 300.0, 480.0, deck(fund, "#a72"));
 
     for i in 0..32 {
-        let (x, y) = (970.0 + (i % 16) as f64 * 36.0, 540.0 + (i / 16) as f64 * 36.0);
-        place(t, "piece", (x, y, 28.0, 28.0), "h", "#2a7");
+        let (x, y) = (970.0 + (i % 16) as f64 * 36.0, 590.0 + (i / 16) as f64 * 36.0);
+        place(t, "piece", (x, y, 28.0, 28.0), "House", "#2a7");
     }
     for i in 0..12 {
-        place(t, "piece", (970.0 + i as f64 * 44.0, 630.0, 38.0, 38.0), "H", "#c33");
+        place(t, "piece", (970.0 + i as f64 * 44.0, 672.0, 38.0, 38.0), "Hotel", "#c33");
     }
     for (i, color) in PLAYER_COLOURS.iter().enumerate() {
-        place(t, "piece", (860.0 + (i % 2) as f64 * 34.0 - 8.0, 862.0 + (i / 2) as f64 * 34.0 - 40.0, 30.0, 30.0), "", color);
+        place(t, "piece", (1130.0 + i as f64 * 44.0, 732.0, 34.0, 34.0), "Token", color);
     }
-    place(t, "die", (970.0, 720.0, 56.0, 56.0), "1", "#fff");
-    place(t, "die", (1040.0, 720.0, 56.0, 56.0), "1", "#fff");
+    place(t, "die", (970.0, 725.0, 56.0, 56.0), "1", "#fff");
+    place(t, "die", (1040.0, 725.0, 56.0, 56.0), "1", "#fff");
 }

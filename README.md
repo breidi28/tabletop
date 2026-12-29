@@ -46,8 +46,9 @@ Set the `PORT` environment variable to use a port other than 3000.
 - Drag pieces to move them. Drag a card from your hand onto the table to play it (hold Shift for face down).
 - Click a piece, card or pile to see what you can do with it. On touch screens, tap a card in your hand, then use the buttons.
 - Arrow keys move the selected piece. **Rotate** turns roads by 30° (to follow hex edges) and other things by 90°.
-- **Amount** sets how much the `+`/`−` score buttons change and how many cards "Deal to everyone" gives.
-- Changing the name box keeps your seat and hand.
+- Select a card to see it enlarged in the side panel. **−**, **Fit** and **+** zoom the table; **Esc** clears the selection.
+- Set how much `+`/`−` change a score under the players, and how many cards to deal when a deck is selected.
+- Click your name at the top to change it; you keep your seat and hand.
 
 Up to 8 players. The hex game has pieces for 4.
 
