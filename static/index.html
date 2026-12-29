@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Tabletop</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #14191d; color: #eee; font: 14px system-ui, sans-serif; }
+  header, #actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; }
+  #actions { min-height: 44px; background: #222b31; }
+  button, select, input { font: inherit; }
+  header button, #actions button, #actions select, header select { padding: 4px 10px; }
+  .player { background: #2b363e; border-radius: 6px; padding: 3px 8px; }
+  .player.off { opacity: .5; }
+  .player button { padding: 0 7px; }
+  main { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  #table { position: absolute; width: 1600px; height: 1000px; background: #1f5c46; transform-origin: 0 0; border-radius: 16px; }
+  .item, .pile { position: absolute; padding: 2px; border: 1px solid #0006; color: #111; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; overflow: hidden; line-height: 1.15; touch-action: none; user-select: none; cursor: grab; transition: left .15s, top .15s, transform .15s; }
+  .card { background: #fdfdf8; border: 5px solid var(--c); border-radius: 8px; color: var(--c); font-weight: 700; font-size: 15px; box-shadow: 0 2px 4px #0007; }
+  .card.long { font-size: 11px; color: #111; }
+  .card.down, .pile { background: var(--c); border: 4px solid #eee; border-radius: 8px; color: #fff; font-weight: 700; }
+  .pile { width: 70px; height: 100px; flex-direction: column; box-shadow: 3px 3px 0 #0008; cursor: pointer; }
+  .hex { background: var(--c); border: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); color: #fff; font-weight: 700; align-items: flex-start; padding-top: 28px; text-shadow: 0 1px 2px #000; cursor: default; touch-action: auto; }
+  .space { background: #eef3e6; border-top: 14px solid var(--c); font-size: 11px; cursor: default; touch-action: auto; }
+  .note { background: none; border: 0; color: #fff; font-size: 17px; cursor: default; touch-action: auto; }
+  .number, .piece { background: var(--c); border-radius: 50%; font-weight: 700; box-shadow: 0 2px 3px #0008; }
+  .number { font-size: 13px; }
+  .piece { font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; padding: 0; }
+  .road { background: var(--c); border-radius: 4px; padding: 0; }
+  .die { background: var(--c); border-radius: 10px; font-size: 30px; font-weight: 800; box-shadow: 0 3px 5px #0008; }
+  .selected { outline: 4px solid #5cf; outline-offset: 1px; }
+  .hex.selected { filter: brightness(1.3); }
+  #hand { display: flex; gap: 6px; padding: 8px; min-height: 130px; overflow-x: auto; background: #222b31; }
+  #hand .item { position: static; flex: none; touch-action: pan-x; }
+  #log { position: absolute; left: 8px; bottom: 8px; margin: 0; padding: 6px 8px; list-style: none; background: #000a; border-radius: 6px; font-size: 12px; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <input id="name" aria-label="Your name" placeholder="Your name" maxlength="20" style="width:9em">
+  <select id="game" aria-label="Game">
+    <option value="cards">Playing cards</option>
+    <option value="colours">Colour cards</option>
+    <option value="hexes">Hex settlers</option>
+    <option value="streets">Street trader</option>
+  </select>
+  <button id="new">New game</button>
+  <span id="players" style="display:contents"></span>
+  <label>Amount <input id="amount" type="number" value="1" min="1" style="width:5em"></label>
+</header>
+<div id="actions" aria-live="polite"></div>
+<main><div id="table"></div><ul id="log" aria-live="polite"></ul></main>
+<div id="hand" aria-label="Your hand"></div>
+<script>
+const $ = id => document.getElementById(id);
+const key = new URLSearchParams(location.search).get('key');
+let token = localStorage.token;
+if (!token) token = localStorage.token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+
+let socket, state, selected = null, dragging = false, scale = 1;
+const elements = new Map();
+const send = op => socket.readyState === 1 && socket.send(JSON.stringify(op));
+
+function connect() {
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?key=${encodeURIComponent(key)}`);
+  socket.onopen = () => socket.send(JSON.stringify({ token, name: localStorage.name || '' }));
+  socket.onmessage = e => {
+    const data = JSON.parse(e.data);
+    if (data.error) return status(data.error);
+    state = data;
+    if (!dragging) render();
+  };
+  socket.onclose = () => { status('Disconnected. Retrying… (check that you used the newest link)'); setTimeout(connect, 2000); };
+}
+
+function status(text) { $('actions').replaceChildren(text); }
+
+function el(tag, text, onclick) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (onclick) node.onclick = onclick;
+  return node;
+}
+
+function paint(node, item) {
+  node.className = `item ${item.kind}${item.up ? '' : ' down'}${item.label.length > 8 ? ' long' : ''}${selected === 'i' + item.id ? ' selected' : ''}`;
+  node.textContent = item.label;
+  node.style.setProperty('--c', item.color);
+  node.style.width = item.w + 'px';
+  node.style.height = item.h + 'px';
+  node.setAttribute('aria-label', item.up ? `${item.kind} ${item.label}` : 'face-down card');
+}
+
+function render() {
+  if (!state) return;
+  if (document.activeElement !== $('game')) $('game').value = state.game;
+
+  $('players').replaceChildren(...state.players.map((p, n) => {
+    const box = el('span', `${p.name}${n === state.you ? ' (you)' : ''}: ${p.score} ${state.score_name}, ${p.hand} cards `);
+    box.className = 'player' + (p.online ? '' : ' off');
+    for (const [sign, factor] of [['−', -1], ['+', 1]]) {
+      const b = el('button', sign, () => send({ op: 'score', player: n, delta: factor * (Math.trunc($('amount').value) || 1) }));
+      b.setAttribute('aria-label', `${sign === '+' ? 'Add to' : 'Take from'} ${p.name}`);
+      box.append(b);
+    }
+    return box;
+  }));
+
+  const alive = new Set();
+  const hand = [];
+  state.items.forEach((item, z) => {
+    const k = 'i' + item.id;
+    alive.add(k);
+    let node = elements.get(k);
+    if (!node) {
+      node = document.createElement('button');
+      elements.set(k, node);
+      node.onpointerdown = e => startDrag(e, node);
+      // Keyboard users select with Enter or Space; pointers are handled by startDrag.
+      node.onclick = e => { if (e.detail === 0) select(k); };
+    }
+    node.item = item;
+    paint(node, item);
+    if (item.owner === null) {
+      Object.assign(node.style, { left: item.x + 'px', top: item.y + 'px', zIndex: z + 1, transform: `rotate(${item.rot}deg)` });
+      if (node.parentNode !== $('table')) $('table').append(node);
+    } else {
+      Object.assign(node.style, { left: '', top: '', zIndex: '', transform: '' });
+      hand.push(node);
+    }
+  });
+  state.piles.forEach((p, n) => {
+    const k = 'p' + n;
+    alive.add(k);
+    let node = elements.get(k);
+    if (!node) {
+      node = document.createElement('button');
+      elements.set(k, node);
+      node.onclick = () => select(k);
+      $('table').append(node);
+    }
+    node.className = 'pile' + (selected === k ? ' selected' : '');
+    node.textContent = `${p.name}\n${p.count}`;
+    node.style.setProperty('--c', p.back);
+    Object.assign(node.style, { left: p.x + 'px', top: p.y + 'px' });
+  });
+  for (const [k, node] of elements) if (!alive.has(k)) { node.remove(); elements.delete(k); }
+  // Only touch the hand when it changed, so keyboard focus and scrolling survive.
+  if (hand.length !== $('hand').children.length || hand.some((n, i) => $('hand').children[i] !== n)) $('hand').replaceChildren(...hand);
+  if (!alive.has(selected)) selected = null;
+
+  $('log').replaceChildren(...state.log.slice(-5).map(line => el('li', line)));
+  // Leave an open "give to" list alone.
+  if (document.activeElement?.tagName !== 'SELECT' || !$('actions').contains(document.activeElement)) actions();
+}
+
+function select(k) {
+  selected = k;
+  document.activeElement?.tagName === 'SELECT' && document.activeElement.blur();
+  render();
+}
+
+function actions() {
+  const bar = $('actions');
+  const act = (label, op) => el('button', label, () => send(op));
+  if (selected?.startsWith('p')) {
+    const n = +selected.slice(1), p = state.piles[n];
+    bar.replaceChildren(p.name + ':',
+      act('Draw', { op: 'draw', pile: n }),
+      act('Turn over top', { op: 'reveal', pile: n }),
+      el('button', 'Deal to everyone', () => send({ op: 'deal', pile: n, n: Math.trunc($('amount').value) || 1 })),
+      act('Shuffle', { op: 'shuffle', pile: n }),
+      el('button', 'Collect face-up cards', () => confirm(`Put all face-up ${p.name} cards back and shuffle?`) && send({ op: 'collect', pile: n })),
+      '(Deal uses "Amount")');
+    return;
+  }
+  const item = selected && elements.get(selected)?.item;
+  if (!item) return bar.replaceChildren('Select a piece or a pile. Drag to move; drag a card from your hand onto the table to play it.');
+  const id = item.id, buttons = [];
+  if (item.owner !== null) {
+    const middle = { x: 700 + Math.random() * 80, y: 420 + Math.random() * 80 };
+    buttons.push(act('Play face up', { op: 'play', id, up: true, ...middle }), act('Play face down', { op: 'play', id, up: false, ...middle }));
+    const give = document.createElement('select');
+    give.setAttribute('aria-label', 'Give card to');
+    give.append(new Option('Give to…', ''), ...state.players.map((p, n) => new Option(p.name, n)).filter((_, n) => n !== state.you));
+    give.onchange = () => { send({ op: 'give', id, to: +give.value }); give.blur(); };
+    buttons.push(give);
+  } else {
+    if (item.kind === 'card') buttons.push(act('Flip', { op: 'flip', id }), act('Take to hand', { op: 'take', id }));
+    if (item.kind === 'die') buttons.push(act('Roll', { op: 'roll', id }));
+    buttons.push(act('Rotate', { op: 'rotate', id }));
+  }
+  if (item.kind === 'card' && state.piles.length && !(state.game === 'streets' && item.label.includes('Rent'))) buttons.push(act('Under its pile', { op: 'return', id }));
+  bar.replaceChildren((item.up ? item.label || item.kind : 'Face-down card') + ':', ...buttons);
+}
+
+function startDrag(e, node) {
+  if (e.button !== 0) return;
+  const item = node.item, inHand = item.owner !== null;
+  if (item.locked) return;
+  // A touch in the hand scrolls it; use the buttons to play.
+  if (inHand && e.pointerType === 'touch') return select('i' + item.id);
+  e.preventDefault();
+  const from = { x: e.clientX, y: e.clientY };
+  // On the table use the stored position: a rotated piece's screen box does not start at its x/y.
+  const box = node.getBoundingClientRect(), origin = $('table').getBoundingClientRect();
+  const grab = inHand ? { x: e.clientX - box.left, y: e.clientY - box.top }
+    : { x: (e.clientX - origin.left) / scale - item.x, y: (e.clientY - origin.top) / scale - item.y };
+  let ghost = null, at = null;
+  const move = m => {
+    if (!ghost && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
+    if (!ghost) {
+      dragging = true;
+      ghost = inHand ? node.cloneNode(true) : node;
+      if (inHand) $('table').append(ghost);
+      Object.assign(ghost.style, { position: 'absolute', zIndex: 99999, transition: 'none' });
+    }
+    const table = $('table').getBoundingClientRect();
+    at = { x: (m.clientX - table.left) / scale - grab.x, y: (m.clientY - table.top) / scale - grab.y };
+    Object.assign(ghost.style, { left: at.x + 'px', top: at.y + 'px' });
+  };
+  const up = u => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+    dragging = false;
+    if (ghost) {
+      ghost.style.transition = '';
+      if (inHand) {
+        ghost.remove();
+        const area = document.querySelector('main').getBoundingClientRect();
+        if (u.type === 'pointerup' && u.clientY < area.bottom && u.clientY > area.top) send({ op: 'play', id: item.id, up: !u.shiftKey, ...at });
+      } else if (u.type === 'pointerup') {
+        send({ op: 'move', id: item.id, ...at });
+        // Show it where it was dropped until the server answers.
+        const current = state.items.find(i => i.id === item.id);
+        if (current) Object.assign(current, at);
+      }
+      render();
+    } else select('i' + item.id);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+}
+
+addEventListener('keydown', e => {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const item = selected && elements.get(selected)?.item;
+  if (!step || !item || item.owner !== null || item.locked || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+  e.preventDefault();
+  send({ op: 'move', id: item.id, x: item.x + step[0] * 20, y: item.y + step[1] * 20 });
+});
+
+function fit() {
+  const area = document.querySelector('main');
+  // On narrow screens keep pieces big enough to touch and let the table scroll.
+  scale = Math.max(0.5, Math.min(area.clientWidth / 1600, area.clientHeight / 1000));
+  $('table').style.transform = `scale(${scale})`;
+  area.style.overflow = 1600 * scale > area.clientWidth + 1 || 1000 * scale > area.clientHeight + 1 ? 'auto' : 'hidden';
+}
+addEventListener('resize', fit);
+$('new').onclick = () => confirm('Clear the table and set up this game for everyone?') && send({ op: 'load', game: $('game').value });
+new ResizeObserver(fit).observe(document.querySelector('main'));
+$('name').value = localStorage.name || '';
+// Reconnecting with the same token keeps the seat and updates the name.
+$('name').onchange = () => { localStorage.name = $('name').value; socket.close(); };
+connect();
+</script>
+</body>
+</html>
