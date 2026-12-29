@@ -4,7 +4,7 @@ use rand::seq::SliceRandom;
 
 use crate::table::{Item, Pile, Table};
 
-const PLAYER_COLOURS: [&str; 8] =
+pub const PLAYER_COLOURS: [&str; 8] =
     ["#d33", "#27c", "#eee", "#e80", "#393", "#82a", "#222", "#e6b"];
 
 fn item(t: &mut Table, kind: &'static str, (x, y, w, h): (f64, f64, f64, f64), label: &str, color: &str) -> Item {
@@ -30,7 +30,7 @@ fn place(t: &mut Table, kind: &'static str, rect: (f64, f64, f64, f64), label: &
 /// Adds a face-down, shuffled pile of (label, colour) cards.
 fn pile(t: &mut Table, name: &'static str, back: &'static str, x: f64, y: f64, cards: Vec<(String, &str)>) {
     let index = t.piles.len();
-    let (w, h) = if matches!(t.game, "cards" | "colours") { (100.0, 140.0) } else { (80.0, 112.0) };
+    let (w, h) = if matches!(t.game, "cards" | "colours") { (150.0, 210.0) } else { (80.0, 112.0) };
     let cards = cards
         .into_iter()
         .map(|(label, color)| {
@@ -55,6 +55,7 @@ pub fn load(t: &mut Table, game: &str) -> bool {
     };
     (t.game, t.score_name, t.start_score) = (game, score_name, start_score);
     t.items.clear();
+    t.rolls = 0;
     t.piles.clear();
     for p in &mut t.players {
         p.score = start_score;
@@ -75,7 +76,7 @@ fn cards(t: &mut Table) {
             deck.push((format!("{rank}{suit}"), color));
         }
     }
-    pile(t, "Deck", "#357", 600.0, 420.0, deck);
+    pile(t, "Deck", "#357", 560.0, 390.0, deck);
 }
 
 fn colours(t: &mut Table) {
@@ -92,7 +93,7 @@ fn colours(t: &mut Table) {
         deck.push(("Any".into(), "#222"));
         deck.push(("Any +4".into(), "#222"));
     }
-    pile(t, "Deck", "#623", 600.0, 420.0, deck);
+    pile(t, "Deck", "#623", 560.0, 390.0, deck);
 }
 
 fn hexes(t: &mut Table) {
@@ -120,7 +121,7 @@ fn hexes(t: &mut Table) {
             place(t, "hex", (x, y, 120.0, 138.0), name, color);
             t.items.last_mut().expect("just added").locked = true;
             if name == "Waste" {
-                robber = (x + 43.0, y + 50.0);
+                robber = (x + 43.0, y + 52.0);
             }
         }
     }
@@ -128,25 +129,50 @@ fn hexes(t: &mut Table) {
     let tiles: Vec<(f64, f64)> = t.items.iter().filter(|i| i.label != "Waste").map(|i| (i.x, i.y)).collect();
     for (x, y) in tiles {
         let n = numbers.pop().expect("18 numbers for 18 tiles");
-        place(t, "number", (x + 37.0, y + 74.0, 46.0, 46.0), &n.to_string(), "#f4ecd8");
+        place(t, "number", (x + 37.0, y + 46.0, 46.0, 46.0), &n.to_string(), "#f4ecd8");
+        t.items.last_mut().expect("just added").locked = true;
     }
     place(t, "piece", (robber.0, robber.1, 34.0, 34.0), "Thief", "#111");
 
     let mut ports = ["3:1", "3:1", "3:1", "3:1", "Wood 2:1", "Wool 2:1", "Grain 2:1", "Clay 2:1", "Ore 2:1"];
     ports.shuffle(&mut rand::rng());
-    let spots = [(390., 110.), (640., 100.), (850., 180.), (960., 370.), (850., 640.), (640., 720.), (390., 710.), (280., 520.), (280., 300.)];
-    for (label, (x, y)) in ports.iter().zip(spots) {
-        place(t, "number", (x, y, 64.0, 64.0), label, "#bde");
+    // Harbours sit off nine coastal edges: (tile, direction from its middle in degrees).
+    let coast = [(0, 240), (1, 300), (6, 300), (11, 0), (15, 60), (17, 60), (16, 120), (12, 180), (3, 180)];
+    let tiles: Vec<(f64, f64)> = t.items.iter().filter(|i| i.kind == "hex").map(|i| (i.x + 60.0, i.y + 69.0)).collect();
+    for (label, (tile, angle)) in ports.iter().zip(coast) {
+        let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+        let (x, y) = (tiles[tile].0 + 102.0 * cos, tiles[tile].1 + 102.0 * sin);
+        place(t, "port", (x - 32.0, y - 32.0, 64.0, 64.0), label, "#f4e6c4");
+        let port = t.items.last_mut().expect("just added");
+        // Points back at the island, for the pier.
+        (port.rot, port.locked) = ((angle + 180) % 360, true);
     }
 
+    // Enlarge the whole board around its middle so it is easy to read.
+    for i in &mut t.items {
+        (i.x, i.y) = (640.0 + (i.x - 640.0) * 1.25, 457.0 + (i.y - 457.0) * 1.25);
+        (i.w, i.h) = (i.w * 1.25, i.h * 1.25);
+    }
+
+    // Under the tiles: the sea, then a slightly larger sandy tile behind each land tile.
+    let land: Vec<(f64, f64, f64, f64)> = t.items.iter().filter(|i| i.kind == "hex").map(|i| (i.x, i.y, i.w, i.h)).collect();
+    let mut base = vec![item(t, "sea", (130.0, 30.0, 1020.0, 854.0), "Sea", "#1d86c8")];
+    for (x, y, w, h) in land {
+        base.push(item(t, "beach", (x - w * 0.14, y - h * 0.14, w * 1.28, h * 1.28), "Beach", "#e9d29a"));
+    }
+    for i in &mut base {
+        i.locked = true;
+    }
+    t.items.splice(0..0, base);
+
     for (name, back, x) in [
-        ("Wood", "#2e6b3a", 20.0),
-        ("Wool", "#6a9a32", 110.0),
-        ("Grain", "#a8861f", 200.0),
-        ("Clay", "#8f4527", 290.0),
-        ("Ore", "#565d63", 380.0),
+        ("Wood", "#2e6b3a", 300.0),
+        ("Wool", "#6a9a32", 390.0),
+        ("Grain", "#a8861f", 480.0),
+        ("Clay", "#8f4527", 570.0),
+        ("Ore", "#565d63", 660.0),
     ] {
-        pile(t, name, back, x, 870.0, vec![(name.to_string(), back); 19]);
+        pile(t, name, back, x, 888.0, vec![(name.to_string(), back); 19]);
     }
     let mut dev = Vec::new();
     for (n, text) in [
@@ -158,24 +184,27 @@ fn hexes(t: &mut Table) {
     ] {
         dev.extend(std::iter::repeat_n((text.to_string(), "#534"), n));
     }
-    pile(t, "Fortune", "#534", 500.0, 870.0, dev);
+    pile(t, "Fortune", "#534", 780.0, 888.0, dev);
 
     for (p, color) in PLAYER_COLOURS[..4].iter().enumerate() {
         let top = 30.0 + p as f64 * 210.0;
         for i in 0..15 {
             let (col, row) = ((i % 5) as f64, (i / 5) as f64);
-            place(t, "road", (1150.0 + col * 60.0, top + row * 20.0, 50.0, 12.0), "Road", color);
+            place(t, "road", (1160.0 + col * 62.0, top + row * 22.0, 58.0, 16.0), "Road", color);
         }
         for i in 0..5 {
-            place(t, "piece", (1150.0 + i as f64 * 45.0, top + 75.0, 32.0, 32.0), "Settlement", color);
+            place(t, "piece", (1150.0 + i as f64 * 48.0, top + 72.0, 42.0, 42.0), "Settlement", color);
         }
         for i in 0..4 {
-            place(t, "piece", (1150.0 + i as f64 * 55.0, top + 125.0, 46.0, 46.0), "City", color);
+            place(t, "piece", (1150.0 + i as f64 * 64.0, top + 122.0, 56.0, 56.0), "City", color);
         }
     }
-    place(t, "die", (30.0, 30.0, 56.0, 56.0), "1", "#fff");
-    place(t, "die", (100.0, 30.0, 56.0, 56.0), "1", "#fff");
+    place(t, "die", (900.0, 916.0, 56.0, 56.0), "1", "#fff6dc");
+    place(t, "die", (970.0, 916.0, 56.0, 56.0), "1", "#fff6dc");
 }
+
+/// Centre of the property board.
+pub const BOARD_MIDDLE: (f64, f64) = (492.0, 492.0);
 
 /// The 40 squares, clockwise from the bottom right. A price of 0 means it cannot be bought.
 const SPACES: [(&str, &str, u32); 40] = [
@@ -222,32 +251,51 @@ const SPACES: [(&str, &str, u32); 40] = [
 ];
 
 fn streets(t: &mut Table) {
+    place(t, "board", (20.0, 20.0, 944.0, 944.0), "Board", "#e6d0a0");
+    t.items.last_mut().expect("just added").locked = true;
+
+    // Corners are 130 square; the nine squares between them are 76 wide and face inwards.
     for (i, &(name, color, price)) in SPACES.iter().enumerate() {
-        let step = (i % 10) as f64;
-        let (col, row) = match i / 10 {
-            0 => (10.0 - step, 10.0),
-            1 => (0.0, 10.0 - step),
-            2 => (step, 0.0),
-            _ => (10.0, step),
+        let (side, step) = (i / 10, i % 10);
+        let back = if step == 0 { 899.0 } else { 964.0 - 130.0 - 76.0 * (step as f64 - 0.5) };
+        let forth = if step == 0 { 85.0 } else { 20.0 + 130.0 + 76.0 * (step as f64 - 0.5) };
+        let (cx, cy) = match side {
+            0 => (back, 899.0),
+            1 => (85.0, back),
+            2 => (forth, 85.0),
+            _ => (899.0, forth),
         };
+        let (w, h) = if step == 0 { (130.0, 130.0) } else { (76.0, 130.0) };
         let label = if price > 0 { format!("{name}\n{price}") } else { name.to_string() };
-        place(t, "space", (20.0 + col * 84.0, 20.0 + row * 84.0, 82.0, 82.0), &label, color);
-        t.items.last_mut().expect("just added").locked = true;
+        place(t, "space", (cx - w / 2.0, cy - h / 2.0, w, h), &label, color);
+        let square = t.items.last_mut().expect("just added");
+        square.locked = true;
+        // The sides are turned; the top row stays upright so it can still be read.
+        square.rot = if step == 0 { 0 } else { [0, 90, 0, 270][side] };
     }
 
-    place(t, "note", (330.0, 610.0, 510.0, 210.0), "Street rent\nWhole colour set: x2\n1 / 2 / 3 / 4 houses: x5 / x15 / x30 / x40\nHotel: x50\nArrest sends you to the Lockup", "");
+    place(t, "title", (262.0, 442.0, 460.0, 100.0), "Street Trader", "#1f4e6b");
+    let title = t.items.last_mut().expect("just added");
+    title.locked = true;
+    place(t, "note", (180.0, 690.0, 330.0, 124.0), "Colour set: rent x2\nHouses: x5 / x15 / x30 / x40\nHotel: x50\nArrest sends you to the Lockup", "");
     t.items.last_mut().expect("just added").locked = true;
 
     // Title cards lie face up so anyone can take the one they buy.
     let deeds: Vec<_> = SPACES.iter().filter(|s| s.2 > 0).collect();
     for (i, &&(name, color, price)) in deeds.iter().enumerate() {
-        let (x, y) = (960.0 + (i % 7) as f64 * 90.0, 20.0 + (i / 7) as f64 * 138.0);
+        let (x, y) = (990.0 + (i % 7) as f64 * 86.0, 20.0 + (i / 7) as f64 * 134.0);
         let rent = match color {
-            "#999" => "Rent 25, doubles\nper station".to_string(),
-            "#578" => "Rent: dice x4, or x10 with both".to_string(),
-            _ => format!("Rent {}\nHouse costs {}", price / 10, price / 2),
+            "#999" => "Rent 25\n2 stations 50\n3 stations 100\n4 stations 200".to_string(),
+            "#578" => "Rent: dice x4\nWith both: dice x10".to_string(),
+            _ => {
+                let r = price / 10;
+                format!(
+                    "Rent {r}, set {}\n1-4 houses:\n{}/{}/{}/{}\nHotel {}\nHouses cost {}",
+                    r * 2, r * 5, r * 15, r * 30, r * 40, r * 50, price / 2
+                )
+            }
         };
-        place(t, "card", (x, y, 88.0, 134.0), &format!("{name}\n{price}\n{rent}"), color);
+        place(t, "card", (x, y, 84.0, 128.0), &format!("{name}\n{price}\n{rent}"), color);
     }
 
     let fortune = [
@@ -267,19 +315,20 @@ fn streets(t: &mut Table) {
         "Go to Start and collect your 200", "Market stall: collect 45",
     ];
     let deck = |texts: [&str; 16], color: &'static str| texts.map(|s| (s.to_string(), color)).to_vec();
-    pile(t, "Fortune", "#a35", 300.0, 300.0, deck(fortune, "#a35"));
-    pile(t, "Town Fund", "#a72", 300.0, 480.0, deck(fund, "#a72"));
+    pile(t, "Fortune", "#c2571a", 230.0, 220.0, deck(fortune, "#c2571a"));
+    pile(t, "Town Fund", "#2d6f8e", 674.0, 652.0, deck(fund, "#2d6f8e"));
 
     for i in 0..32 {
-        let (x, y) = (970.0 + (i % 16) as f64 * 36.0, 590.0 + (i / 16) as f64 * 36.0);
-        place(t, "piece", (x, y, 28.0, 28.0), "House", "#2a7");
+        let (x, y) = (990.0 + (i % 16) as f64 * 37.0, 580.0 + (i / 16) as f64 * 34.0);
+        place(t, "piece", (x, y, 24.0, 24.0), "House", "#1f9d55");
     }
     for i in 0..12 {
-        place(t, "piece", (970.0 + i as f64 * 44.0, 672.0, 38.0, 38.0), "Hotel", "#c33");
+        place(t, "piece", (990.0 + i as f64 * 49.0, 656.0, 38.0, 38.0), "Hotel", "#d0342c");
     }
-    for (i, color) in PLAYER_COLOURS.iter().enumerate() {
-        place(t, "piece", (1130.0 + i as f64 * 44.0, 732.0, 34.0, 34.0), "Token", color);
+    let shapes = ["Car", "Hat", "Boat", "Bell", "Key", "Mug", "Crown", "Rocket"];
+    for (i, (shape, color)) in shapes.iter().zip(PLAYER_COLOURS).enumerate() {
+        place(t, "token", (990.0 + i as f64 * 52.0, 726.0, 42.0, 42.0), shape, color);
     }
-    place(t, "die", (970.0, 725.0, 56.0, 56.0), "1", "#fff");
-    place(t, "die", (1040.0, 725.0, 56.0, 56.0), "1", "#fff");
+    place(t, "die", (990.0, 800.0, 56.0, 56.0), "1", "#fff");
+    place(t, "die", (1060.0, 800.0, 56.0, 56.0), "1", "#fff");
 }

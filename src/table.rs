@@ -25,7 +25,6 @@ pub struct Item {
     pub locked: bool,
     pub owner: Option<usize>,
     /// Index of the pile a card came from.
-    #[serde(skip)]
     pub home: Option<usize>,
 }
 
@@ -54,6 +53,8 @@ pub struct Table {
     pub players: Vec<Player>,
     log: Vec<String>,
     next_id: u32,
+    /// Counts dice throws, so clients can animate one that repeats a number.
+    pub rolls: u32,
 }
 
 #[derive(Deserialize)]
@@ -62,12 +63,13 @@ pub enum Op {
     Move { id: u32, x: f64, y: f64 },
     Flip { id: u32 },
     Rotate { id: u32 },
-    Roll { id: u32 },
+    Roll,
     Take { id: u32 },
     Play { id: u32, x: f64, y: f64, up: bool },
     Give { id: u32, to: usize },
     Return { id: u32 },
     Draw { pile: usize },
+    Place { pile: usize, x: f64, y: f64 },
     Reveal { pile: usize },
     Deal { pile: usize, n: usize },
     Shuffle { pile: usize },
@@ -126,6 +128,90 @@ impl Table {
             .position(|i| i.id == id && !i.locked && i.owner.is_none_or(|o| o == seat))
     }
 
+    /// Tokens belong on a square, houses and hotels on a street's colour band.
+    fn snap_to_square(&self, item: &mut Item) {
+        let house = item.label == "House";
+        let token = item.kind == "token";
+        if !(token || house || item.label == "Hotel") {
+            return;
+        }
+        let (x, y) = (item.x + item.w / 2.0, item.y + item.h / 2.0);
+        let Some(square) = self.items.iter().find(|s| {
+            // Squares on the sides are turned, so their width and height swap.
+            let (w, h) = if s.rot % 180 == 90 { (s.h, s.w) } else { (s.w, s.h) };
+            s.kind == "space" && (x - s.x - s.w / 2.0).abs() <= w / 2.0 && (y - s.y - s.h / 2.0).abs() <= h / 2.0
+        }) else {
+            return;
+        };
+        let (cx, cy) = (square.x + square.w / 2.0, square.y + square.h / 2.0);
+        // Unit step from this square towards the middle of the board.
+        let (bx, by) = games::BOARD_MIDDLE;
+        let (ix, iy) = if (cy - by).abs() > (cx - bx).abs() { (0.0, (by - cy).signum()) } else { ((bx - cx).signum(), 0.0) };
+        // A point `along` the square's edge and `inward` from its centre.
+        let at = |along: f64, inward: f64| (cx + ix * inward - iy * along, cy + iy * inward + ix * along);
+        let spot = if token {
+            // Every colour has its own place, so tokens sharing a square do not hide each other.
+            let seat = games::PLAYER_COLOURS.iter().position(|c| *c == item.color).unwrap_or(0);
+            at(if seat % 2 == 0 { -18.0 } else { 18.0 }, 16.0 - (seat / 2) as f64 * 24.0)
+        } else {
+            let street = square.label.contains('\n') && !["#999", "#578"].contains(&square.color.as_str());
+            if !street {
+                return;
+            }
+            if house {
+                let taken = |p: (f64, f64)| {
+                    self.items.iter().any(|o| o.label == "House" && (o.x + o.w / 2.0 - p.0).hypot(o.y + o.h / 2.0 - p.1) < 5.0)
+                };
+                let from = |p: (f64, f64)| (p.0 - x).hypot(p.1 - y);
+                let slots = [-27.0, -9.0, 9.0, 27.0].map(|along| at(along, 52.0));
+                let Some(free) = slots.into_iter().filter(|&p| !taken(p)).min_by(|a, b| from(*a).total_cmp(&from(*b))) else {
+                    return;
+                };
+                free
+            } else {
+                at(0.0, 52.0)
+            }
+        };
+        (item.x, item.y) = (spot.0 - item.w / 2.0, spot.1 - item.h / 2.0);
+    }
+
+    /// On the hex board roads belong on tile edges and buildings on tile corners.
+    fn snap(&self, item: &mut Item) {
+        if self.game == "streets" {
+            return self.snap_to_square(item);
+        }
+        let road = match (self.game, item.label.as_str()) {
+            ("hexes", "Road") => true,
+            ("hexes", "Settlement" | "City") => false,
+            _ => return,
+        };
+        let centre = (item.x + item.w / 2.0, item.y + item.h / 2.0);
+        // (distance, point, angle) of the closest spot within reach.
+        let mut best: Option<(f64, (f64, f64), u16)> = None;
+        for hex in self.items.iter().filter(|i| i.kind == "hex") {
+            let (cx, cy, dx, dy) = (hex.x + hex.w / 2.0, hex.y + hex.h / 2.0, hex.w / 2.0, hex.h / 4.0);
+            let corners = [(cx, cy - 2.0 * dy), (cx + dx, cy - dy), (cx + dx, cy + dy), (cx, cy + 2.0 * dy), (cx - dx, cy + dy), (cx - dx, cy - dy)];
+            for k in 0..6 {
+                let (a, b) = (corners[k], corners[(k + 1) % 6]);
+                let (point, angle) = if road {
+                    let steps = ((b.1 - a.1).atan2(b.0 - a.0).to_degrees() / 30.0).round() as i32;
+                    (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (steps * 30).rem_euclid(180) as u16)
+                } else {
+                    (a, 0)
+                };
+                let far = (point.0 - centre.0).hypot(point.1 - centre.1);
+                if far <= 40.0 && best.is_none_or(|b| far < b.0) {
+                    best = Some((far, point, angle));
+                }
+            }
+        }
+        // Off the board a road lies flat again, ready for the supply.
+        item.rot = best.map_or(0, |b| b.2);
+        if let Some((_, (x, y), _)) = best {
+            (item.x, item.y) = (x - item.w / 2.0, y - item.h / 2.0);
+        }
+    }
+
     pub fn shuffle(&mut self, pile: usize) {
         let mut cards = std::mem::take(&mut self.piles[pile].cards);
         cards.shuffle(&mut rand::rng());
@@ -168,6 +254,7 @@ impl Table {
                     let mut item = self.items.remove(i);
                     item.x = x.clamp(0.0, WIDTH - item.w);
                     item.y = y.clamp(0.0, HEIGHT - item.h);
+                    self.snap(&mut item);
                     self.items.push(item);
                 }
                 None
@@ -184,11 +271,24 @@ impl Table {
                 }
                 None
             }
-            Op::Roll { id } => self.find(seat, id).filter(|&i| self.items[i].kind == "die").map(|i| {
-                let n: u8 = rand::random_range(1..=6);
-                self.items[i].label = n.to_string();
-                format!("{who} rolled {n}")
-            }),
+            // All dice are thrown together.
+            Op::Roll => {
+                let thrown: Vec<u8> = self
+                    .items
+                    .iter_mut()
+                    .filter(|i| i.kind == "die")
+                    .map(|die| {
+                        let n = rand::random_range(1..=6);
+                        die.label = n.to_string();
+                        n
+                    })
+                    .collect();
+                (!thrown.is_empty()).then(|| {
+                    self.rolls += 1;
+                    let parts: Vec<String> = thrown.iter().map(u8::to_string).collect();
+                    format!("{who} rolled {} = {}", parts.join(" + "), thrown.iter().sum::<u8>())
+                })
+            }
             Op::Take { id } => self.find(seat, id).filter(|&i| self.items[i].kind == "card").map(|i| {
                 let mut card = self.items.remove(i);
                 card.id = self.fresh_id();
@@ -225,6 +325,17 @@ impl Table {
             Op::Draw { pile } => self
                 .draw(pile, Some(seat))
                 .then(|| format!("{who} drew from {}", self.piles[pile].name)),
+            // A card dragged out of a pile onto the table. Only resource cards, which match
+            // their pile's name, land face up; anything else stays secret.
+            Op::Place { pile, x, y } => (x.is_finite() && y.is_finite() && self.draw(pile, None)).then(|| {
+                let name = self.piles[pile].name;
+                if let Some(card) = self.items.last_mut() {
+                    card.up = card.label == name || self.game == "streets";
+                    card.x = x.clamp(0.0, WIDTH - card.w);
+                    card.y = y.clamp(0.0, HEIGHT - card.h);
+                }
+                format!("{who} took a card from {name}")
+            }),
             Op::Reveal { pile } => self
                 .draw(pile, None)
                 .then(|| format!("{who} turned over the top of {}", self.piles[pile].name)),
@@ -299,7 +410,7 @@ impl Table {
             .collect();
         json!({
             "you": seat, "game": self.game, "score_name": self.score_name,
-            "items": items, "players": players, "piles": piles, "log": self.log,
+            "items": items, "players": players, "piles": piles, "log": self.log, "rolls": self.rolls,
         })
     }
 }
@@ -361,23 +472,103 @@ mod tests {
     }
 
     #[test]
+    fn roads_and_buildings_snap_to_the_board() {
+        let mut t = two_players();
+        t.apply(0, Op::Load { game: "hexes".into() });
+        let hex = t.items.iter().find(|i| i.kind == "hex").unwrap().clone();
+        let (cx, cy, dx, dy) = (hex.x + hex.w / 2.0, hex.y + hex.h / 2.0, hex.w / 2.0, hex.h / 4.0);
+        // Drops a piece with its centre near (x, y) and returns where its centre ends up.
+        let drop = |t: &mut Table, label: &str, x: f64, y: f64| {
+            let p = t.items.iter().find(|i| i.label == label).unwrap().clone();
+            t.apply(0, Op::Move { id: p.id, x: x - p.w / 2.0 + 9.0, y: y - p.h / 2.0 - 7.0 });
+            let p = t.items.last().unwrap();
+            (p.x + p.w / 2.0, p.y + p.h / 2.0, p.rot)
+        };
+        let near = |got: (f64, f64, u16), x: f64, y: f64| (got.0 - x).abs() < 1.0 && (got.1 - y).abs() < 1.0;
+        for (x, y, angle) in [(cx + dx / 2.0, cy - 1.5 * dy, 30), (cx + dx, cy, 90), (cx + dx / 2.0, cy + 1.5 * dy, 150)] {
+            let got = drop(&mut t, "Road", x, y);
+            assert!(near(got, x, y) && got.2 == angle, "road at {angle}: {got:?}");
+        }
+        for label in ["Settlement", "City"] {
+            assert!(near(drop(&mut t, label, cx, cy - 2.0 * dy), cx, cy - 2.0 * dy));
+        }
+        // In the supply area pieces stay where they are put.
+        assert!(near(drop(&mut t, "Road", 1400.0, 500.0), 1409.0, 493.0));
+    }
+
+    #[test]
+    fn dice_roll_together_and_pile_drops_keep_secrets() {
+        let mut t = two_players();
+        t.apply(0, Op::Load { game: "hexes".into() });
+        t.apply(0, Op::Roll);
+        assert_eq!(t.view(1)["rolls"], 1);
+        t.apply(0, Op::Load { game: "hexes".into() });
+        assert_eq!(t.view(1)["rolls"], 0);
+        t.apply(0, Op::Roll);
+        assert!(t.items.iter().filter(|i| i.kind == "die").all(|d| (1..=6).contains(&d.label.parse::<u8>().unwrap())));
+        t.apply(0, Op::Place { pile: 0, x: 5.0, y: 5.0 });
+        assert!(t.items.last().unwrap().up);
+        t.apply(0, Op::Place { pile: 5, x: 5.0, y: 5.0 });
+        assert_eq!(t.view(0)["items"].as_array().unwrap().last().unwrap()["label"], "");
+        t.apply(0, Op::Place { pile: 99, x: 5.0, y: 5.0 });
+    }
+
+    #[test]
+    fn tokens_and_houses_snap_to_squares() {
+        let mut t = two_players();
+        t.apply(0, Op::Load { game: "streets".into() });
+        let squares: Vec<Item> = t.items.iter().filter(|i| i.kind == "space").cloned().collect();
+        let centre = |i: &Item| (i.x + i.w / 2.0, i.y + i.h / 2.0);
+        // Moves the first piece with this label (skipping `nth`) to a point and returns its centre.
+        let drop = |t: &mut Table, label: &str, nth: usize, (x, y): (f64, f64)| {
+            let p = t.items.iter().filter(|i| i.label == label).nth(nth).unwrap().clone();
+            t.apply(0, Op::Move { id: p.id, x: x - p.w / 2.0, y: y - p.h / 2.0 });
+            centre(t.items.last().unwrap())
+        };
+        // Square 1 is a street on the bottom row, square 11 one on the left side.
+        let (bx, by) = centre(&squares[1]);
+        let car = drop(&mut t, "Car", 0, (bx + 5.0, by + 5.0));
+        let hat = drop(&mut t, "Hat", 0, (bx + 5.0, by + 5.0));
+        assert!(car != hat && (car.0 - bx).abs() <= 38.0 && (car.1 - by).abs() <= 65.0);
+        // Houses line up on the band, each in its own place.
+        let first = drop(&mut t, "House", 0, (bx - 30.0, by));
+        let second = drop(&mut t, "House", 0, (bx - 30.0, by));
+        assert!((first.1 - (by - 52.0)).abs() < 1.0 && (second.1 - first.1).abs() < 1.0 && (first.0 - second.0).abs() > 10.0);
+        let (lx, ly) = centre(&squares[11]);
+        let hotel = drop(&mut t, "Hotel", 0, (lx, ly));
+        assert!((hotel.0 - (lx + 52.0)).abs() < 1.0 && (hotel.1 - ly).abs() < 1.0);
+        // Away from the squares nothing moves.
+        assert_eq!(drop(&mut t, "Car", 0, (1300.0, 900.0)), (1300.0, 900.0));
+        t.apply(0, Op::Place { pile: 0, x: 500.0, y: 500.0 });
+        assert!(t.items.last().unwrap().up);
+    }
+
+    #[test]
     fn every_game_has_its_pieces() {
         let mut t = two_players();
         let cards = |t: &Table| t.piles.iter().map(|p| p.cards.len()).sum::<usize>();
         let count = |t: &Table, k: &str| t.items.iter().filter(|i| i.kind == k).count();
+        let fits = |t: &Table| {
+            let all = t.items.iter().chain(t.piles.iter().flat_map(|p| &p.cards));
+            all.into_iter().all(|i| i.x >= 0.0 && i.y >= 0.0 && i.x + i.w <= WIDTH && i.y + i.h <= HEIGHT)
+        };
 
         assert_eq!(cards(&t), 52);
+        assert!(fits(&t));
         t.apply(0, Op::Load { game: "colours".into() });
         assert_eq!(cards(&t), 108);
+        assert!(fits(&t));
         t.apply(0, Op::Load { game: "hexes".into() });
         assert_eq!(cards(&t), 5 * 19 + 25);
         assert_eq!(count(&t, "hex"), 19);
-        assert_eq!(count(&t, "number"), 18 + 9); // tile numbers and harbours
+        assert!(fits(&t));
+        assert_eq!(count(&t, "number"), 18);
+        assert_eq!(count(&t, "port"), 9);
         t.apply(0, Op::Load { game: "streets".into() });
         assert_eq!(cards(&t), 32);
         assert_eq!(count(&t, "space"), 40);
         assert_eq!(count(&t, "card"), 28);
         assert_eq!(t.players[0].score, 1500);
-        assert!(t.items.iter().all(|i| i.x >= 0.0 && i.y >= 0.0 && i.x + i.w <= WIDTH && i.y + i.h <= HEIGHT));
+        assert!(fits(&t));
     }
 }

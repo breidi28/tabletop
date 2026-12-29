@@ -43,12 +43,15 @@ Set the `PORT` environment variable to use a port other than 3000.
 
 ## Controls
 
+- The start menu lets you set your name, join the table or start a different game. **Menu** brings it back.
 - Drag pieces to move them. Drag a card from your hand onto the table to play it (hold Shift for face down).
-- Click a piece, card or pile to see what you can do with it. On touch screens, tap a card in your hand, then use the buttons.
-- Arrow keys move the selected piece. **Rotate** turns roads by 30° (to follow hex edges) and other things by 90°.
-- Select a card to see it enlarged in the side panel. **−**, **Fit** and **+** zoom the table; **Esc** clears the selection.
-- Set how much `+`/`−` change a score under the players, and how many cards to deal when a deck is selected.
-- Click your name at the top to change it; you keep your seat and hand.
+- Drag from a pile to your hand to draw, or onto the table to lay a card there. Drag a card back onto its own pile to return it, onto a player's name to give it, or from the table into your hand to take it.
+- **Roll dice** throws both dice at once. In the hex game roads snap to tile edges, and settlements and cities to corners. In the street game tokens snap onto squares, and houses and hotels onto a street's colour band.
+- Scroll to zoom and drag the felt to move around; **Fit** shows everything again.
+- Click a piece, card or pile to see what you can do with it. On touch screens you can drag too, or tap a card in your hand and use the buttons.
+- Arrow keys move the selected piece. **Rotate** turns things by 90°.
+- Hover over a card in your hand to enlarge it. Select a card on the table to see it large. **Esc** closes panels.
+- **Log** shows recent actions and sets how much `+`/`−` change a score. Select a deck to draw or deal.
 
 Up to 8 players. The hex game has pieces for 4.
 
