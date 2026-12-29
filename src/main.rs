@@ -16,6 +16,38 @@ use tokio::sync::watch;
 
 use table::{Op, Table};
 
+/// Keeps the save file up to date, at most twice a second.
+async fn keep_saved(app: Arc<App>, path: String) {
+    let mut changed = app.changed.subscribe();
+    while changed.changed().await.is_ok() {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        changed.mark_unchanged();
+        let text = app.table.lock().expect("table lock").save();
+        // Written beside it and renamed, so a crash cannot leave half a file.
+        let temp = format!("{path}.tmp");
+        if let Err(e) = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, &path)) {
+            eprintln!("Could not save the table to {path}: {e}");
+        }
+    }
+}
+
+/// The saved table, or a new one. A damaged save is set aside, not overwritten.
+fn open_table(path: &str) -> std::io::Result<Table> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Table::new()),
+        Err(e) => return Err(e),
+    };
+    if let Some(table) = Table::restore(&text) {
+        println!("Carrying on with the table saved in {path}");
+        return Ok(table);
+    }
+    let aside = format!("{path}.bad");
+    std::fs::rename(path, &aside)?;
+    eprintln!("{path} could not be read. It is kept as {aside}; starting a new table.");
+    Ok(Table::new())
+}
+
 struct App {
     table: Mutex<Table>,
     /// Bumped on every change so each connection sends its player a new snapshot.
@@ -49,7 +81,10 @@ async fn main() -> std::io::Result<()> {
     println!("Open the table: http://localhost:{port}/?key={key}");
     println!("Friends use the same ?key=... after your tunnel or network address (see README).");
 
-    let app = Arc::new(App { table: Mutex::new(Table::new()), changed: watch::Sender::new(0), key });
+    // One file per port, so two copies do not overwrite each other.
+    let save = format!("tabletop-{port}.save.json");
+    let app = Arc::new(App { table: Mutex::new(open_table(&save)?), changed: watch::Sender::new(0), key });
+    tokio::spawn(keep_saved(app.clone(), save));
     let router = Router::new()
         .route("/", get(|| async { Html(include_str!("../static/index.html")) }))
         .route("/ws", get(upgrade))

@@ -1,1 +1,3 @@
 /target
+# Holds player tokens and hidden cards.
+*.save.json*

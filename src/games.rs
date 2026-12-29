@@ -7,10 +7,10 @@ use crate::table::{Item, Pile, Table};
 pub const PLAYER_COLOURS: [&str; 8] =
     ["#d33", "#27c", "#eee", "#e80", "#393", "#82a", "#222", "#e6b"];
 
-fn item(t: &mut Table, kind: &'static str, (x, y, w, h): (f64, f64, f64, f64), label: &str, color: &str) -> Item {
+fn item(t: &mut Table, kind: &str, (x, y, w, h): (f64, f64, f64, f64), label: &str, color: &str) -> Item {
     Item {
         id: t.fresh_id(),
-        kind,
+        kind: kind.into(),
         x,
         y,
         w,
@@ -22,15 +22,15 @@ fn item(t: &mut Table, kind: &'static str, (x, y, w, h): (f64, f64, f64, f64), l
     }
 }
 
-fn place(t: &mut Table, kind: &'static str, rect: (f64, f64, f64, f64), label: &str, color: &str) {
+fn place(t: &mut Table, kind: &str, rect: (f64, f64, f64, f64), label: &str, color: &str) {
     let i = item(t, kind, rect, label, color);
     t.items.push(i);
 }
 
 /// Adds a face-down, shuffled pile of (label, colour) cards.
-fn pile(t: &mut Table, name: &'static str, back: &'static str, x: f64, y: f64, cards: Vec<(String, &str)>) {
+fn pile(t: &mut Table, name: &str, back: &str, x: f64, y: f64, cards: Vec<(String, &str)>) {
     let index = t.piles.len();
-    let (w, h) = if matches!(t.game, "cards" | "colours") { (150.0, 210.0) } else { (80.0, 112.0) };
+    let (w, h) = if matches!(t.game.as_str(), "cards" | "colours") { (150.0, 210.0) } else { (80.0, 112.0) };
     let cards = cards
         .into_iter()
         .map(|(label, color)| {
@@ -40,7 +40,7 @@ fn pile(t: &mut Table, name: &'static str, back: &'static str, x: f64, y: f64, c
             c
         })
         .collect();
-    t.piles.push(Pile { name, back, x, y, cards });
+    t.piles.push(Pile { name: name.into(), back: back.into(), x, y, cards });
     t.shuffle(index);
 }
 
@@ -53,7 +53,7 @@ pub fn load(t: &mut Table, game: &str) -> bool {
         "streets" => ("streets", "coins", 1500),
         _ => return false,
     };
-    (t.game, t.score_name, t.start_score) = (game, score_name, start_score);
+    (t.game, t.score_name, t.start_score) = (game.into(), score_name.into(), start_score);
     t.items.clear();
     t.rolls = 0;
     t.piles.clear();
@@ -206,6 +206,11 @@ fn hexes(t: &mut Table) {
 /// Centre of the property board.
 pub const BOARD_MIDDLE: (f64, f64) = (492.0, 492.0);
 
+/// Stations and utilities can be bought but not built on.
+fn is_utility(name: &str) -> bool {
+    matches!(name, "Wind Farm" | "Reservoir")
+}
+
 /// The 40 squares, clockwise from the bottom right. A price of 0 means it cannot be bought.
 const SPACES: [(&str, &str, u32); 40] = [
     ("Start +200", "#cfc", 0),
@@ -270,6 +275,7 @@ fn streets(t: &mut Table) {
         place(t, "space", (cx - w / 2.0, cy - h / 2.0, w, h), &label, color);
         let square = t.items.last_mut().expect("just added");
         square.locked = true;
+        square.street = price > 0 && !name.ends_with("Station") && !is_utility(name);
         // The sides are turned; the top row stays upright so it can still be read.
         square.rot = if step == 0 { 0 } else { [0, 90, 0, 270][side] };
     }
@@ -284,16 +290,16 @@ fn streets(t: &mut Table) {
     let deeds: Vec<_> = SPACES.iter().filter(|s| s.2 > 0).collect();
     for (i, &&(name, color, price)) in deeds.iter().enumerate() {
         let (x, y) = (990.0 + (i % 7) as f64 * 86.0, 20.0 + (i / 7) as f64 * 134.0);
-        let rent = match color {
-            "#999" => "Rent 25\n2 stations 50\n3 stations 100\n4 stations 200".to_string(),
-            "#578" => "Rent: dice x4\nWith both: dice x10".to_string(),
-            _ => {
+        let rent = if name.ends_with("Station") {
+            "Rent 25\n2 stations 50\n3 stations 100\n4 stations 200".to_string()
+        } else if is_utility(name) {
+            "Rent: dice x4\nWith both: dice x10".to_string()
+        } else {
                 let r = price / 10;
                 format!(
                     "Rent {r}, set {}\n1-4 houses:\n{}/{}/{}/{}\nHotel {}\nHouses cost {}",
                     r * 2, r * 5, r * 15, r * 30, r * 40, r * 50, price / 2
                 )
-            }
         };
         place(t, "card", (x, y, 84.0, 128.0), &format!("{name}\n{price}\n{rent}"), color);
     }

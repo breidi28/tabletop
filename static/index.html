@@ -18,7 +18,7 @@
   * { box-sizing: border-box; margin: 0; }
   [hidden] { display: none !important; }
   body { height: 100dvh; overflow: hidden; background: #17152b; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
-  #app { height: 100%; display: flex; flex-direction: column; }
+  #app { height: 100%; display: flex; flex-direction: column; overflow: clip; }
 
   /* Controls */
   button, select, input { font: inherit; color: inherit; }
@@ -99,6 +99,29 @@
   dialog form { display: flex; flex-direction: column; gap: var(--s4); }
   dialog .choices { justify-content: flex-end; }
 
+  /* Money in the street game: our own banknotes, one colour per value. */
+  #wallet { background: linear-gradient(#2a2548, #221f3d); border-top: 2px solid var(--edge); padding: var(--s2) var(--s2) var(--s1); display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
+  #bills, #paying { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s2); }
+  #paying { min-height: var(--control); color: var(--muted); }
+  #paying strong, .total { color: var(--gold); font: 800 20px var(--title); font-variant-numeric: tabular-nums; }
+  .bill { position: relative; width: 66px; height: 38px; flex: none; border: 2px solid #fff; border-radius: 6px; background: repeating-linear-gradient(120deg, #fff1 0 3px, #fff0 3px 9px), var(--n); color: #fff; font: 800 17px var(--title); box-shadow: inset 0 0 0 3px var(--n), inset 0 0 0 4px #fff9, 0 3px 6px #0008; text-shadow: 0 1px 2px #000a; cursor: grab; touch-action: none; user-select: none; transition: translate .12s; }
+  .bill:hover { translate: 0 -3px; }
+  .bill small { position: absolute; right: -6px; top: -7px; min-width: 20px; padding: 0 4px; border-radius: 99px; background: var(--gold); color: #2a1a02; font: 800 11px/18px system-ui, sans-serif; text-shadow: none; }
+  .bill.none { filter: saturate(.3) brightness(.7); }
+  .bill.none small { display: none; }
+  .bank { border: 2px dashed var(--gold); }
+  [data-game=streets] .score button, [data-game=streets] #step-field { display: none; }
+  [data-game=streets] .score strong::before { content: ""; display: inline-block; width: 16px; height: 10px; margin-right: 4px; border-radius: 2px; background: #12807a; box-shadow: inset 0 0 0 2px #fff9; }
+  /* One dot per title a player owns. */
+  .titles { display: flex; flex-wrap: wrap; gap: 2px; max-width: 72px; }
+  .titles i { width: 7px; height: 10px; border-radius: 2px; border: 1px solid #fff9; }
+  .titles:empty { display: none; }
+  #holdings { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--s3); color: var(--muted); }
+  #holdings .stack { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s2) 0; }
+  #holdings .bill { display: grid; place-items: center; width: 34px; height: 20px; font-size: 10px; cursor: default; translate: none; }
+  #holdings:empty { display: none; }
+  #holdings b { color: var(--ink); }
+
   /* Game pieces. Sizes inside #table are table units; the table is scaled to fit. */
   .item, .pile { position: absolute; border: 0; padding: 0; background: none; color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; white-space: pre-line; line-height: 1.15; font-family: system-ui, sans-serif; touch-action: none; user-select: none; cursor: grab; transition: left .18s, top .18s, transform .18s, translate .12s; }
   .item > *, .pile > * { pointer-events: none; }
@@ -178,6 +201,9 @@
   .number.hot { color: #b00020; }
   .piece svg { width: 100%; height: 100%; fill: var(--c); stroke: #111; stroke-width: 1.4; stroke-linejoin: round; filter: drop-shadow(0 3px 2px #000a); }
   .piece svg .shade { fill: #0006; }
+  /* A shape per colour, for players who can't tell the colours apart. */
+  .piece svg .mark { fill: #fff; stroke: #000; stroke-width: 2.4; paint-order: stroke; font-size: 9px; text-anchor: middle; }
+  .road .mark { color: #fff; font: 900 11px/1 system-ui, sans-serif; text-shadow: 0 0 2px #000, 0 0 2px #000; }
   .road { background: linear-gradient(#fff6, #fff0 40%, #0005), var(--c); border: 2px solid #111; border-radius: 3px; box-shadow: 0 4px 3px #0008; }
   .die { --d: radial-gradient(circle, #151515 60%, transparent 65%) no-repeat; border-radius: 12px; box-shadow: 0 5px 0 #0007, inset 0 -3px 6px #0003; }
   .die[data-v="1"] { background: var(--d) 22px 22px, var(--c); }
@@ -217,6 +243,13 @@
     #tiles { grid-template-columns: repeat(2, 1fr); }
     .tile small { display: none; }
     #hand { --card-height: 116px; }
+    #bills { gap: var(--s1); }
+    .bill { width: 37px; height: 34px; font-size: 13px; }
+    /* Your total is already beside your name. */
+    #bills .total { display: none; }
+    #bills .bank { padding: 0 var(--s2); }
+    #paying { gap: var(--s1); }
+    #paying .btn { padding: 0 var(--s2); font-size: 12px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
@@ -231,6 +264,7 @@
       <button class="btn" id="fit">Fit</button>
       <button class="btn icon" id="in" aria-label="Zoom in">+</button>
     </div>
+    <button class="btn icon" id="undo" aria-label="Undo the last move" title="Undo the last move" disabled>↶</button>
     <button class="btn" id="history" aria-expanded="false" aria-controls="drawer">Log</button>
   </header>
   <div id="stage">
@@ -243,12 +277,14 @@
     </section>
     <section class="panel" id="drawer" aria-label="Activity" hidden>
       <h2>Activity</h2>
-      <label class="field">+ / − changes score by <input id="step" type="number" value="1" min="1"></label>
+      <label class="field" id="step-field">+ / − changes score by <input id="step" type="number" value="1" min="1"></label>
+      <ul id="holdings"></ul>
       <ul id="log"></ul>
     </section>
     <div id="toasts" aria-live="polite"></div>
     <button class="btn primary" id="roll" hidden></button>
   </div>
+  <section id="wallet" aria-label="Your money" hidden><div id="paying"></div><div id="bills"></div></section>
   <div id="dock"><div id="hand" aria-label="Your hand"></div></div>
 </div>
 
@@ -277,6 +313,46 @@ const key = new URLSearchParams(location.search).get('key');
 let token = localStorage.token;
 if (!token) token = localStorage.token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
+// pure:start  (test/client.test.js runs this part)
+const BILLS = [1, 5, 10, 20, 50, 100, 500];
+/** How an amount looks as banknotes: one of each small note while it lasts, the rest in large ones. */
+function split(total) {
+  let rest = total;
+  const count = BILLS.map(value => {
+    if (rest < value) return 0;
+    rest -= value;
+    return 1;
+  });
+  for (let i = BILLS.length - 1; i >= 0; i--) {
+    count[i] += Math.floor(rest / BILLS[i]);
+    rest %= BILLS[i];
+  }
+  return count;
+}
+
+/** The square an arrow key leads to from the one `piece` is on, or null. */
+function nextSquare(squares, piece, [dx, dy]) {
+  const middle = i => [i.x + i.w / 2, i.y + i.h / 2];
+  const [px, py] = middle(piece);
+  const here = squares.find(s => {
+    const turned = s.rot % 180 === 90, [x, y] = middle(s);
+    return Math.abs(px - x) <= (turned ? s.h : s.w) / 2 && Math.abs(py - y) <= (turned ? s.w : s.h) / 2;
+  });
+  if (!here) return null;
+  const [hx, hy] = middle(here);
+  return squares.map(square => {
+    const [x, y] = middle(square);
+    return { square, ahead: (x - hx) * dx + (y - hy) * dy, across: Math.abs((x - hx) * dy - (y - hy) * dx) };
+  }).filter(o => o.ahead > 5 && o.across <= o.ahead / 2).sort((a, b) => a.ahead - b.ahead)[0]?.square ?? null;
+}
+
+/** Extra class for a board square: corners are square, the top row is printed upside down. */
+const spaceClass = item => item.w === item.h ? ' corner' : item.y < 100 && !item.rot ? ' top' : '';
+// pure:end
+
+const BILL_COLOURS = ['#7d776a', '#12807a', '#b4492f', '#7553b5', '#5f6b1c', '#23467f', '#8a1f3d'];
+const COLOURS = { '#d33': ['Red', '●'], '#27c': ['Blue', '▲'], '#eee': ['White', '■'], '#e80': ['Orange', '◆'] };
+let tally = 0;
 const SEATS = ['#c92a2a', '#1c6dd0', '#6b7280', '#c96a00', '#2b8a3e', '#7b2d9e', '#222', '#c2408a'];
 const ICONS = {
   Settlement: 'M2 11 9 4l7 7v10H2Z',
@@ -362,6 +438,8 @@ const resource = (name, text) => [use('t-' + FROM[name], 'scene'), use('r-' + na
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const entry = `in:${key}`;
 const main = document.querySelector('main');
+// `held` is the finger or mouse that is pressing; any other is ignored until it lets go.
+let held = null;
 let socket, state, selected = null, dragging = false, renaming = false, full = false;
 let choice = null, lastLog = null, lastRolls = 0;
 let view = null, viewGame = null, scale = 1, zoom = 1, pan = { x: 0, y: 0 };
@@ -490,14 +568,15 @@ function face(item) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     const [front, side] = [ICONS[item.label] || ICONS.Token, SIDES[item.label]];
-    svg.innerHTML = `<path d="${front}"/>` + (side ? `<path d="${side}"/><path class="shade" d="${side}"/>` : '');
+    const mark = state.game === 'hexes' && COLOURS[item.color]?.[1];
+    svg.innerHTML = `<path d="${front}"/>` + (side ? `<path d="${side}"/><path class="shade" d="${side}"/>` : '')
+      + (mark ? `<text class="mark" x="${item.label === 'City' ? 11 : 9}" y="19">${mark}</text>` : '');
     return [svg];
   }
   if (item.kind === 'space') {
     const [name, cost] = item.label.split('\n');
     const sign = signFor(name);
-    const street = cost && !['#999', '#578'].includes(item.color);
-    return [...(street ? [span('band')] : []), span('label', name), ...(sign ? [use('s-' + sign, '')] : []), ...(cost ? [span('cost', cost)] : [])];
+    return [...(item.street ? [span('band')] : []), span('label', name), ...(sign ? [use('s-' + sign, '')] : []), ...(cost ? [span('cost', cost)] : [])];
   }
   if (item.kind === 'title') return [item.label];
   if (item.kind === 'hex') return [use('t-' + item.label, 'scene')];
@@ -506,11 +585,17 @@ function face(item) {
     const [name, ratio] = item.label.includes(' ') ? item.label.split(' ') : ['', item.label];
     return [span('pier'), ...(name ? [use('r-' + name, 'icon')] : []), span('', ratio)];
   }
-  if (['road', 'die', 'sea', 'beach', 'board'].includes(item.kind)) return [];
+  if (item.kind === 'road') return [span('mark', COLOURS[item.color]?.[1])];
+  if (['die', 'sea', 'beach', 'board'].includes(item.kind)) return [];
   return [item.label];
 }
 
-const describe = item => !item.up ? 'Face-down card' : item.kind === 'die' ? `Die showing ${item.label}` : item.label.replaceAll('\n', ', ') || item.kind;
+function describe(item) {
+  if (!item.up) return 'Face-down card';
+  if (item.kind === 'die') return `Die showing ${item.label}`;
+  const owner = state.game === 'hexes' && ['road', 'piece'].includes(item.kind) && COLOURS[item.color]?.[0];
+  return owner ? `${owner} ${item.label}` : item.label.replaceAll('\n', ', ') || item.kind;
+}
 
 /** Redraws a piece only when it looks different, so animations are not cut off. */
 function paint(node, item) {
@@ -522,7 +607,7 @@ function paint(node, item) {
     : item.label.split('\n').length > 2 && item.kind === 'card' ? ' deed' : '';
   node.style.setProperty('--a', item.rot + 'deg');
   node.className = `item ${item.kind}${extra}${item.up ? '' : ' down'}${item.locked ? ' locked' : ''}${picked ? ' selected' : ''}`;
-  if (item.kind === 'space') node.className += item.w === item.h ? ' corner' : item.y < 100 && !item.rot ? ' top' : '';
+  if (item.kind === 'space') node.className += spaceClass(item);
   node.replaceChildren(...face(item));
   node.style.setProperty('--c', item.color || 'transparent');
   node.dataset.v = item.kind === 'die' ? item.label : '';
@@ -565,7 +650,7 @@ function render() {
         button('−', () => send({ op: 'score', player: n, delta: -amount('step') }), ''),
         el('strong'),
         button('+', () => send({ op: 'score', player: n, delta: amount('step') }), ''));
-      row.append(el('span', 'avatar'), el('b'), score, el('small'));
+      row.append(el('span', 'avatar'), el('b'), score, el('small'), el('span', 'titles'));
       row.firstChild.style.background = SEATS[n];
       row.dataset.n = n;
       return row;
@@ -573,9 +658,17 @@ function render() {
   }
   state.players.forEach((p, n) => {
     const row = $('players').children[n];
-    const [avatar, name, score, detail] = row.children;
+    const [avatar, name, score, detail, titles] = row.children;
+    row.hidden = p.free;
+    titles.replaceChildren(...p.titles.map(t => {
+      const dot = el('i');
+      dot.style.background = t.color;
+      return dot;
+    }));
+    titles.setAttribute('role', 'img');
+    titles.setAttribute('aria-label', p.titles.length ? `Owns ${p.titles.map(t => t.name).join(', ')}` : 'Owns nothing');
     row.className = `player${n === state.you ? ' you' : ''}${p.online ? '' : ' off'}`;
-    row.title = `${p.name}${n === state.you ? ' (you)' : ''}${p.online ? '' : ', away'}`;
+    row.title = `${p.name}${n === state.you ? ' (you)' : ''}${p.online ? '' : ', away'}${p.titles.length ? `\nOwns: ${p.titles.map(t => t.name).join(', ')}` : ''}`;
     avatar.textContent = p.name[0].toUpperCase();
     name.textContent = p.name;
     detail.textContent = `${p.hand} card${p.hand === 1 ? '' : 's'}`;
@@ -652,6 +745,9 @@ function render() {
   const dice = state.items.filter(i => i.kind === 'die');
   $('roll').hidden = !dice.length;
   $('roll').textContent = state.rolls ? `🎲 Roll dice · ${dice.reduce((sum, d) => sum + +d.label, 0)}` : '🎲 Roll dice';
+  $('undo').disabled = !state.undo;
+  wallet();
+  holdings();
   logs();
   actions();
   menuText();
@@ -675,6 +771,113 @@ function logs() {
   if (changed('log', now)) $('log').replaceChildren(...now.slice().reverse().map(line => el('li', '', line)));
 }
 
+/* ---------- Money ---------- */
+
+/** `from` and `to` are seats; null is the bank. */
+function pay(from, to, amount) {
+  send({ op: 'pay', from, to, amount });
+  tally = 0;
+  wallet();
+}
+
+function wallet() {
+  const on = state.game === 'streets';
+  $('wallet').hidden = !on;
+  if (!on) { tally = 0; return; }
+  const money = state.players[state.you].score;
+  const others = state.players.map((p, n) => ({ name: p.name, n, free: p.free })).filter(p => !p.free && p.n !== state.you);
+  if (!changed('wallet', [money, tally, state.you, others])) return;
+
+  const count = split(money);
+  const total = el('span', 'total', money.toLocaleString());
+  total.setAttribute('aria-label', `You have ${money}`);
+  const bank = button('Bank', () => tally && tally <= money && pay(state.you, null, tally), 'btn bank');
+  bank.title = 'Drop a note here to pay the bank';
+  // Keep the buttons themselves, so keyboard focus survives a payment.
+  if (!$('bills').children.length) {
+    $('bills').append(el('span'), ...BILLS.map((value, i) => {
+      const bill = el('button', 'bill');
+      bill.style.setProperty('--n', BILL_COLOURS[i]);
+      bill.onclick = e => { if (e.detail === 0) add(value); };
+      bill.onpointerdown = e => dragBill(e, bill, value);
+      return bill;
+    }), el('span'));
+  }
+  $('bills').firstChild.replaceWith(total);
+  $('bills').lastChild.replaceWith(bank);
+  BILLS.forEach((value, i) => {
+    const bill = $('bills').children[i + 1];
+    bill.replaceChildren(String(value), el('small', '', `×${count[i]}`));
+    bill.classList.toggle('none', !count[i]);
+    bill.setAttribute('aria-label', `Add ${value} to the amount. You hold ${count[i]}.`);
+  });
+
+  if (!tally) return $('paying').replaceChildren(el('span', '', 'Tap notes to make an amount, or drag one onto a player or the Bank.'));
+  const act = (label, from, to, primary) => {
+    const node = button(label, () => pay(from, to, tally), primary ? 'btn primary' : 'btn');
+    node.disabled = from !== null && tally > money;
+    return node;
+  };
+  $('paying').replaceChildren(
+    el('strong', '', tally.toLocaleString()),
+    ...others.map(p => act(`Pay ${p.name}`, state.you, p.n, true)),
+    act('Pay bank', state.you, null),
+    act('Take from bank', null, state.you),
+    button('Clear', () => { tally = 0; wallet(); }));
+}
+
+function add(value) {
+  tally += value;
+  wallet();
+}
+
+/** Drag one note onto a player or the bank to pay exactly that. */
+function dragBill(e, bill, value) {
+  let ghost = null;
+  const money = () => state.players[state.you].score;
+  const accepts = t => t.bank || t.player !== undefined && t.player !== state.you;
+  drag(e, {
+    move(m) {
+      if (money() < value) return;
+      if (!ghost) {
+        ghost = bill.cloneNode(true);
+        ghost.classList.add('ghost');
+        ghost.style.position = 'fixed';
+        document.body.append(ghost);
+      }
+      Object.assign(ghost.style, { left: m.clientX - 33 + 'px', top: m.clientY - 19 + 'px' });
+      const t = under(m);
+      highlight(accepts(t) ? t.node : null);
+    },
+    drop(u) {
+      ghost?.remove();
+      const t = under(u);
+      if (ghost && u.type === 'pointerup' && accepts(t)) pay(state.you, t.bank ? null : t.player, value);
+    },
+    click: () => add(value),
+  });
+}
+
+/** Everyone's money and titles, in the Log panel. */
+function holdings() {
+  const rows = state.game !== 'streets' ? [] : state.players.filter(p => !p.free);
+  if (!changed('holdings', rows)) return;
+  $('holdings').replaceChildren(...rows.map(p => {
+    const row = el('li');
+    const notes = el('div', 'stack');
+    notes.append(...split(p.score).flatMap((count, i) => {
+      if (!count) return [];
+      const bill = el('span', 'bill', BILLS[i]);
+      bill.style.setProperty('--n', BILL_COLOURS[i]);
+      bill.append(el('small', '', `×${count}`));
+      return [bill];
+    }));
+    row.append(el('b', '', `${p.name}: ${p.score.toLocaleString()}`), notes,
+      el('div', '', p.titles.length ? p.titles.map(t => t.name).join(', ') : 'No titles'));
+    return row;
+  }));
+}
+
 function select(k) {
   selected = k;
   render();
@@ -691,7 +894,7 @@ function actions() {
   $('title').textContent = pile ? `${pile.name} · ${pile.count} left`
     : item.kind !== 'card' ? describe(item)
     : item.owner === null ? 'Card on the table' : 'Card in your hand';
-  const others = state.players.map(p => p.name);
+  const others = state.players.map(p => p.free ? null : p.name);
   if (!changed('actions', [selected, pile?.name, item && [item.kind === 'die' || item.label, item.up, item.owner], others, state.game])) return;
 
   $('dealing').hidden = !pile;
@@ -719,19 +922,19 @@ function actions() {
       $('preview').append(big);
     }
     if (item.owner !== null) {
-      const play = up => () => send({ op: 'play', id, up, x: 760 + Math.random() * 60, y: 400 + Math.random() * 60 });
+      const play = up => () => send({ op: 'play', id, up });
       buttons.push(button('Play face up', play(true), 'btn primary'), button('Play face down', play(false)));
       const give = document.createElement('select');
       give.setAttribute('aria-label', 'Give card to');
-      give.append(new Option('Give to…', ''), ...state.players.map((p, n) => new Option(p.name, n)).filter((_, n) => n !== state.you));
+      give.append(new Option('Give to…', ''), ...state.players.map((p, n) => new Option(p.name, n)).filter((_, n) => n !== state.you && !state.players[n].free));
       give.onchange = () => send({ op: 'give', id, to: +give.value });
       buttons.push(give);
     } else {
       if (item.kind === 'card') buttons.push(act('Take to hand', { op: 'take', id }, true), act('Flip', { op: 'flip', id }));
       if (!onGrid(item)) buttons.push(act('Rotate', { op: 'rotate', id }));
     }
-    // Title cards in the street game belong to no pile.
-    if (item.kind === 'card' && !(state.game === 'streets' && item.label.includes('Rent'))) buttons.push(act('Under its pile', { op: 'return', id }));
+    // Title cards belong to no pile.
+    if (item.kind === 'card' && item.home !== null) buttons.push(act('Under its pile', { op: 'return', id }));
   }
   $('actions').replaceChildren(...buttons);
 }
@@ -740,6 +943,7 @@ function actions() {
 const onGrid = item => state.game === 'hexes' && ['Road', 'Settlement', 'City'].includes(item.label)
   || state.game === 'streets' && (item.kind === 'token' || ['House', 'Hotel'].includes(item.label));
 $('roll').onclick = () => send({ op: 'roll' });
+$('undo').onclick = () => send({ op: 'undo' });
 
 /* ---------- Camera ---------- */
 
@@ -763,8 +967,7 @@ function fit() {
   if (!state || dragging) return;
   view = occupied();
   const [left, top, right, bottom] = view;
-  // The floor keeps pieces touchable on phones, where you drag the felt instead.
-  scale = Math.max(.34, Math.min((main.clientWidth - 16) / (right - left), (main.clientHeight - 16) / (bottom - top))) * zoom;
+  scale = Math.min((main.clientWidth - 16) / (right - left), (main.clientHeight - 16) / (bottom - top)) * zoom;
   const x = main.clientWidth / 2 - (left + right) / 2 * scale + pan.x;
   const y = main.clientHeight / 2 - (top + bottom) / 2 * scale + pan.y;
   $('table').style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
@@ -789,17 +992,21 @@ main.addEventListener('wheel', e => {
 // Dragging bare felt or a fixed tile moves the view; a plain click there clears the selection.
 main.addEventListener('pointerdown', e => {
   const piece = e.target.closest('.item, .pile');
-  if (e.button !== 0 || (piece && !piece.classList.contains('locked'))) return;
+  if (e.button !== 0 || held !== null || (piece && !piece.classList.contains('locked'))) return;
+  held = e.pointerId;
   const from = { x: e.clientX - pan.x, y: e.clientY - pan.y };
   let moved = false;
   const move = m => {
+    if (m.pointerId !== e.pointerId) return;
     const next = { x: m.clientX - from.x, y: m.clientY - from.y };
     if (!moved && Math.hypot(next.x - pan.x, next.y - pan.y) < 5) return;
     moved = true;
     pan = next;
     fit();
   };
-  const up = () => {
+  const up = u => {
+    if (u.pointerId !== e.pointerId) return;
+    held = null;
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', up);
     removeEventListener('pointercancel', up);
@@ -815,15 +1022,19 @@ new ResizeObserver(() => { fit(); fan(); }).observe($('stage'));
 
 /** Follows one press: `click` if the pointer stays put, otherwise `move` until `drop`. */
 function drag(e, { move, drop, click }) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || held !== null) return;
+  held = e.pointerId;
   e.preventDefault();
   const from = { x: e.clientX, y: e.clientY };
   const follow = m => {
+    if (m.pointerId !== e.pointerId) return;
     if (!dragging && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
     dragging = true;
     move(m);
   };
   const up = u => {
+    if (u.pointerId !== e.pointerId) return;
+    held = null;
     removeEventListener('pointermove', follow);
     removeEventListener('pointerup', up);
     removeEventListener('pointercancel', up);
@@ -844,6 +1055,8 @@ function under(e) {
   for (const node of document.elementsFromPoint(e.clientX, e.clientY)) {
     const player = node.closest('.player');
     if (player) return { player: +player.dataset.n, node: player };
+    const bank = node.closest('.bank');
+    if (bank) return { bank: true, node: bank };
     if (node.closest('#selection, #drawer, header, #roll')) return {};
     if (node.closest('#dock')) return { hand: true, node: $('dock') };
     const pile = node.closest('.pile');
@@ -949,8 +1162,14 @@ addEventListener('keydown', e => {
   const item = selected && elements.get(selected)?.item;
   if (!step || !item || item.owner !== null || item.locked || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
   e.preventDefault();
+  if (state.game === 'streets' && onGrid(item)) {
+    // Tokens go square by square; buildings from street to street.
+    const squares = state.items.filter(i => i.kind === 'space' && (item.kind === 'token' || i.street));
+    const to = nextSquare(squares, item, step);
+    if (to) return send({ op: 'move', id: item.id, x: to.x + (to.w - item.w) / 2, y: to.y + (to.h - item.h) / 2 });
+  }
   // A bigger step for snapped pieces, or they would jump straight back.
-  const size = !onGrid(item) ? 20 : state.game === 'hexes' ? 50 : 80;
+  const size = state.game === 'hexes' && onGrid(item) ? 50 : 20;
   send({ op: 'move', id: item.id, x: item.x + step[0] * size, y: item.y + step[1] * size });
 });
 
